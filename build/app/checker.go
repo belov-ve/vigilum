@@ -19,7 +19,7 @@ import (
 var checkHTTPClient = &http.Client{
 	Timeout: 5 * time.Second, // Максимальный таймаут всей операции (включая чтение ответа)
 	Transport: &http.Transport{
-		DisableKeepAlives: true,                  // Отключаем повторное использование TCP-соединений
+		DisableKeepAlives: true,                      // Отключаем повторное использование TCP-соединений
 		Proxy:             http.ProxyFromEnvironment, // Поддержка системного прокси
 		DialContext: (&net.Dialer{
 			Timeout:   5 * time.Second, // Таймаут установления TCP-соединения
@@ -96,9 +96,6 @@ func performCheck(ctx context.Context, safeConfig *SafeConfig, svc ServiceConfig
 		return checkUDP(checkCtx, svc.Target)
 	case "ping":
 		return checkPing(checkCtx, svc.Target)
-	case "webadmin":
-		// Проверка webadmin обрабатывается отдельно в файле webadmin.go.
-		return checkWebadmin(checkCtx, safeConfig, svc)
 	default:
 		// Возвращаем ошибку о неподдерживаемом типе проверки на английском языке.
 		return fmt.Errorf("unsupported check type: %s", svc.Type)
@@ -196,19 +193,19 @@ func checkUDP(ctx context.Context, target string) error {
 	} else if isSNMP {
 		// SNMP v1 GetRequest для OID 1.3.6.1.2.1.1.1.0 (sysDescr) с community "public"
 		payload = []byte{
-			0x30, 0x29,             // Sequence, length 41
-			0x02, 0x01, 0x00,       // Version: v1 (0)
-			0x04, 0x06,             // Community, length 6
+			0x30, 0x29, // Sequence, length 41
+			0x02, 0x01, 0x00, // Version: v1 (0)
+			0x04, 0x06, // Community, length 6
 			0x70, 0x75, 0x62, 0x6c, 0x69, 0x63, // "public"
-			0xa0, 0x1c,             // GetRequest PDU, length 28
+			0xa0, 0x1c, // GetRequest PDU, length 28
 			0x02, 0x04, 0x00, 0x00, 0x00, 0x01, // Request ID
-			0x02, 0x01, 0x00,       // Error Status: noError
-			0x02, 0x01, 0x00,       // Error Index
-			0x30, 0x0e,             // Varbind List
-			0x30, 0x0c,             // Varbind
-			0x06, 0x08,             // Object Identifier
+			0x02, 0x01, 0x00, // Error Status: noError
+			0x02, 0x01, 0x00, // Error Index
+			0x30, 0x0e, // Varbind List
+			0x30, 0x0c, // Varbind
+			0x06, 0x08, // Object Identifier
 			0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00, // OID: 1.3.6.1.2.1.1.1.0
-			0x05, 0x00,             // Null value
+			0x05, 0x00, // Null value
 		}
 	} else if isSIP {
 		// SIP OPTIONS запрос
@@ -250,7 +247,7 @@ func checkUDP(ctx context.Context, target string) error {
 		bufSize = 512
 	}
 	buf := make([]byte, bufSize)
-	
+
 	_, err = conn.Read(buf)
 	if err != nil {
 		// Если получили таймаут ожидания ответа
@@ -273,7 +270,7 @@ func checkUDP(ctx context.Context, target string) error {
 			// Для кастомных портов Ping-fallback исключен, трактуем таймаут как недоступность
 			return fmt.Errorf("UDP service did not respond to request (timeout): %w", err)
 		}
-		
+
 		// Если получили явную ICMP-ошибку "connection refused" или "reset", значит порт закрыт.
 		if strings.Contains(err.Error(), "refused") || strings.Contains(err.Error(), "reset") {
 			return fmt.Errorf("port is closed (ICMP unreachable): %w", err)
@@ -289,7 +286,7 @@ func checkPing(ctx context.Context, target string) error {
 	// -c 1 — отправить 1 пакет
 	// -W 2 — ждать ответа не более 2 секунд
 	cmd := exec.CommandContext(ctx, "ping", "-c", "1", "-W", "2", target)
-	
+
 	// Выполняем команду и анализируем код возврата.
 	if err := cmd.Run(); err != nil {
 		// Возвращаем ошибку недоступности по пингу на английском языке.

@@ -31,12 +31,10 @@ var indexHTML []byte
 
 // Структура конфигурации шаблонов уведомлений (совпадает с основным приложением).
 type TemplatesConfig struct {
-	Down             string `yaml:"down" json:"down"`
-	Up               string `yaml:"up" json:"up"`
-	Enabled          string `yaml:"enabled" json:"enabled"`
-	Disabled         string `yaml:"disabled" json:"disabled"`
-	WebadminEnabled  string `yaml:"webadmin_enabled" json:"webadmin_enabled"`
-	WebadminDisabled string `yaml:"webadmin_disabled" json:"webadmin_disabled"`
+	Down     string `yaml:"down" json:"down"`
+	Up       string `yaml:"up" json:"up"`
+	Enabled  string `yaml:"enabled" json:"enabled"`
+	Disabled string `yaml:"disabled" json:"disabled"`
 }
 
 // Структура конфигурации отдельного сервиса.
@@ -48,15 +46,13 @@ type ServiceConfig struct {
 	Enabled       bool   `yaml:"enabled" json:"enabled"`
 	Retries       *int   `yaml:"retries,omitempty" json:"retries"`
 	RetryInterval string `yaml:"retry_interval,omitempty" json:"retry_interval,omitempty"`
-	Username      string `yaml:"username,omitempty" json:"username,omitempty"`
-	Password      string `yaml:"password,omitempty" json:"password,omitempty"`
 }
 
 // Глобальная структура YAML-файла конфигурации.
 type Config struct {
 	Templates            TemplatesConfig `yaml:"templates" json:"templates"`
 	Services             []ServiceConfig `yaml:"services" json:"services"`
-	DefaultRetries       int             `yaml:"-" json:"default_retries"`       // Значение по умолчанию для количества попыток
+	DefaultRetries       int             `yaml:"-" json:"default_retries"`        // Значение по умолчанию для количества попыток
 	DefaultRetryInterval string          `yaml:"-" json:"default_retry_interval"` // Значение по умолчанию для паузы перепроверки
 }
 
@@ -277,15 +273,15 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/auth/logout: Сбрасывает текущую сессию и удаляет куку.
-	func handleLogout(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie("session_token")
-		if err == nil {
-			sessionsMu.Lock()
-			delete(sessions, cookie.Value)
-			sessionsMu.Unlock()
-			// Отладочное логирование удаления сессии
-			slog.Debug("Удалена сессия администратора по токену", "token", cookie.Value)
-		}
+func handleLogout(w http.ResponseWriter, r *http.Request) {
+	cookie, err := r.Cookie("session_token")
+	if err == nil {
+		sessionsMu.Lock()
+		delete(sessions, cookie.Value)
+		sessionsMu.Unlock()
+		// Отладочное логирование удаления сессии
+		slog.Debug("Удалена сессия администратора по токену", "token", cookie.Value)
+	}
 
 	// Удаляем куку на клиенте (сдвигая время назад)
 	http.SetCookie(w, &http.Cookie{
@@ -332,10 +328,10 @@ func sessionAuthMiddleware(next http.Handler) http.Handler {
 				delete(sessions, token)
 			}
 			sessionsMu.Unlock()
-			
+
 			// Отладочное логирование невалидности/истечения сессии
 			slog.Debug("Запрос к защищенному эндпоинту отклонен: сессия не существует или истекла", "path", r.URL.Path, "token", token)
-			
+
 			// Сбрасываем невалидную куку
 			http.SetCookie(w, &http.Cookie{
 				Name:     "session_token",
@@ -346,7 +342,7 @@ func sessionAuthMiddleware(next http.Handler) http.Handler {
 				Secure:   false,
 				SameSite: http.SameSiteStrictMode,
 			})
-			
+
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte("401 Unauthorized\n"))
 			return
@@ -715,23 +711,16 @@ func validateConfig(cfg Config) error {
 
 		// Валидируем тип.
 		switch svc.Type {
-		case "ping", "http", "https", "tcp", "udp", "webadmin":
+		case "ping", "http", "https", "tcp", "udp":
 			// Валидный тип.
 		default:
 			return fmt.Errorf("service '%s' has unsupported type '%s'", svc.ID, svc.Type)
 		}
 
-		// Для http/https/webadmin проверяем корректность URL.
-		if svc.Type == "http" || svc.Type == "https" || svc.Type == "webadmin" {
+		// Для HTTP- и HTTPS-проверок проверяем корректность URL.
+		if svc.Type == "http" || svc.Type == "https" {
 			if _, err := url.ParseRequestURI(svc.Target); err != nil {
 				return fmt.Errorf("target for '%s' must be a valid URL: %w", svc.ID, err)
-			}
-		}
-
-		// Для webadmin обязательны username и password.
-		if svc.Type == "webadmin" {
-			if svc.Username == "" || svc.Password == "" {
-				return fmt.Errorf("service Webadmin '%s' requires both 'username' and 'password'", svc.ID)
 			}
 		}
 
@@ -807,5 +796,3 @@ func initLogger() {
 	handler := slog.NewTextHandler(os.Stdout, opts)
 	slog.SetDefault(slog.New(handler))
 }
-
-

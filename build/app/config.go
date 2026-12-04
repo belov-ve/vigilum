@@ -14,25 +14,21 @@ import (
 
 // Содержит шаблоны уведомлений для различных типов событий.
 type TemplatesConfig struct {
-	Down             string `yaml:"down"`
-	Up               string `yaml:"up"`
-	Enabled          string `yaml:"enabled"`
-	Disabled         string `yaml:"disabled"`
-	WebadminEnabled  string `yaml:"webadmin_enabled"`
-	WebadminDisabled string `yaml:"webadmin_disabled"`
+	Down     string `yaml:"down"`
+	Up       string `yaml:"up"`
+	Enabled  string `yaml:"enabled"`
+	Disabled string `yaml:"disabled"`
 }
 
 // Описывает параметры мониторинга одного ресурса/сервиса.
 type ServiceConfig struct {
 	ID            string `yaml:"id"`
 	Name          string `yaml:"name"`
-	Type          string `yaml:"type"`            // ping, http, https, tcp, udp, webadmin
-	Target        string `yaml:"target"`          // хост, IP, URL или адрес порта
-	Enabled       bool   `yaml:"enabled"`         // флаг включения/выключения мониторинга
-	Retries       *int   `yaml:"retries"`         // индивидуальное кол-во повторов при ошибках (опционально)
-	RetryInterval string `yaml:"retry_interval"`  // индивидуальная пауза между повторами (опционально, например "2s")
-	Username      string `yaml:"username"`        // имя пользователя (только для типа webadmin)
-	Password      string `yaml:"password"`        // пароль (только для типа webadmin)
+	Type          string `yaml:"type"`           // ping, http, https, tcp, udp
+	Target        string `yaml:"target"`         // хост, IP, URL или адрес порта
+	Enabled       bool   `yaml:"enabled"`        // флаг включения/выключения мониторинга
+	Retries       *int   `yaml:"retries"`        // индивидуальное кол-во повторов при ошибках (опционально)
+	RetryInterval string `yaml:"retry_interval"` // индивидуальная пауза между повторами (опционально, например "2s")
 }
 
 // Глобальная структура настроек приложения, собираемая из файла и переменных окружения.
@@ -155,13 +151,6 @@ func LoadConfig() (*Config, error) {
 	if cfg.Templates.Disabled == "" {
 		cfg.Templates.Disabled = "🟡 Monitoring disabled for service {name}"
 	}
-	if cfg.Templates.WebadminEnabled == "" {
-		cfg.Templates.WebadminEnabled = "🔵 Autostart enabled for Webadmin service {name}"
-	}
-	if cfg.Templates.WebadminDisabled == "" {
-		cfg.Templates.WebadminDisabled = "🟡 Autostart disabled for Webadmin service {name}"
-	}
-
 	// Валидация загруженной конфигурации.
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
@@ -196,7 +185,7 @@ func validateConfig(cfg *Config) error {
 
 		// Валидация типа сервиса.
 		switch svc.Type {
-		case "ping", "http", "https", "tcp", "udp", "webadmin":
+		case "ping", "http", "https", "tcp", "udp":
 			// Корректный тип.
 		case "":
 			return fmt.Errorf("у сервиса '%s' не указан тип ('type')", svc.ID)
@@ -213,17 +202,6 @@ func validateConfig(cfg *Config) error {
 		if svc.RetryInterval != "" {
 			if _, err := time.ParseDuration(svc.RetryInterval); err != nil {
 				return fmt.Errorf("у сервиса '%s' некорректный формат retry_interval '%s': %w", svc.ID, svc.RetryInterval, err)
-			}
-		}
-
-		// Валидация параметров Webadmin.
-		if svc.Type == "webadmin" {
-			if svc.Username == "" || svc.Password == "" {
-				return fmt.Errorf("для сервиса Webadmin '%s' необходимо заполнить имя пользователя ('username') и пароль ('password')", svc.ID)
-			}
-			// Проверка URL.
-			if _, err := url.ParseRequestURI(svc.Target); err != nil {
-				return fmt.Errorf("целевой адрес Webadmin '%s' (%s) должен быть валидным URL-адресом: %w", svc.ID, svc.Target, err)
 			}
 		}
 
@@ -256,7 +234,7 @@ func WatchConfig(configPath string, onChange func(*Config)) {
 			currentModTime := getFileModTime(configPath)
 			if !currentModTime.IsZero() && !currentModTime.Equal(lastModTime) {
 				slog.Info("Обнаружено изменение файла конфигурации, выполняется перезагрузка...", "path", configPath)
-				
+
 				// Пытаемся загрузить измененную конфигурацию.
 				newCfg, err := LoadConfig()
 				if err != nil {

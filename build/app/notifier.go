@@ -16,12 +16,10 @@ import (
 type AlertType int
 
 const (
-	AlertDown AlertType = iota // Аварийная ситуация (сервис упал)
-	AlertUp                    // Возобновление работы (сервис поднялся)
-	AlertEnabled               // Включение мониторинга сервиса
-	AlertDisabled              // Отключение мониторинга сервиса
-	AlertWebadminEnabled       // Включение автозапуска службы в Webadmin
-	AlertWebadminDisabled      // Отключение автозапуска службы в Webadmin
+	AlertDown     AlertType = iota // Аварийная ситуация (сервис упал)
+	AlertUp                        // Возобновление работы (сервис поднялся)
+	AlertEnabled                   // Включение мониторинга сервиса
+	AlertDisabled                  // Отключение мониторинга сервиса
 )
 
 // Тело JSON-запроса, отправляемого в notify-bot согласно постановке.
@@ -64,10 +62,6 @@ func SendAlert(safeConfig *SafeConfig, alertType AlertType, serviceName string, 
 		template = cfg.Templates.Enabled
 	case AlertDisabled:
 		template = cfg.Templates.Disabled
-	case AlertWebadminEnabled:
-		template = cfg.Templates.WebadminEnabled
-	case AlertWebadminDisabled:
-		template = cfg.Templates.WebadminDisabled
 	default:
 		template = "Событие для сервиса {name}"
 	}
