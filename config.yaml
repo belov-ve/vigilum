@@ -3,8 +3,6 @@ templates:
     up: "\U0001F7E2 Сервис {name} доступен / восстановлен"
     enabled: "\U0001F535 Включен мониторинг сервиса {name}"
     disabled: "\U0001F7E1 Отключен мониторинг сервиса {name}"
-    webadmin_enabled: "\U0001F535 Включен автозапуск службы {name}"
-    webadmin_disabled: "\U0001F7E1 Отключен автозапуск службы {name}"
 services:
     - id: google-dns
       name: Google Public DNS
@@ -26,16 +24,14 @@ services:
       target: 127.0.0.1:8080
       enabled: true
       retry_interval: 5s
-    - id: webadmin-gateway
-      name: Web-admin Gateway
-      type: webadmin
-      target: http://webadmin.local:5280
-      enabled: true
-      username: admin
-      password: admin
     - id: local-dns
       name: Local DNS Service
       type: udp
       target: dns1.local:53
       enabled: true
       retry_interval: 500ms
+    - id: ntp-local
+      name: NTP Local Service
+      type: udp
+      target: ntp.local:123
+      enabled: true

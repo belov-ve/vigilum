@@ -20,22 +20,11 @@ type RunningWorker struct {
 	config ServiceConfig
 }
 
-// Состояние отдельного подсервиса (systemd службы) панели Webadmin.
-type SubServiceStatus struct {
-	Name        string `json:"name"`
-	ServiceName string `json:"service_name"`
-	Enabled     bool   `json:"enabled"`
-	ActiveState string `json:"active_state"`
-	SubState    string `json:"sub_state"`
-	Healthy     bool   `json:"healthy"`
-}
-
 // Текущий статус работоспособности конкретного сервиса.
 type ServiceStatus struct {
-	Healthy     bool               `json:"healthy"`
-	LastCheck   time.Time          `json:"last_check"`
-	LastError   string             `json:"last_error,omitempty"`
-	SubServices []SubServiceStatus `json:"sub_services,omitempty"` // Список подсервисов (только для типа webadmin)
+	Healthy   bool      `json:"healthy"`
+	LastCheck time.Time `json:"last_check"`
+	LastError string    `json:"last_error,omitempty"`
 }
 
 var (
@@ -52,7 +41,7 @@ var (
 func main() {
 	// 1. Инициализация структурированного логирования со строгими уровнями.
 	initLogger()
-	slog.Info("Запуск сервиса Vigilum v1.4.1")
+	slog.Info("Запуск сервиса Vigilum v2.0.0")
 
 	// 2. Первоначальная загрузка конфигурации.
 	cfg, err := LoadConfig()
@@ -70,9 +59,6 @@ func main() {
 		slog.Info("Служба notify-bot доступна и здорова (healthcheck OK)", "url", cfg.Global.NotifyBotHealthURL)
 	}
 
-	// 2.2. Синхронизация реестра Webadmin-клиентов при первоначальном запуске.
-	SyncWebadminClients(cfg.Services)
-
 	// Создаем корневой контекст для отмены всех фоновых задач при завершении.
 	mainCtx, mainCancel := context.WithCancel(context.Background())
 	defer mainCancel()
@@ -87,10 +73,6 @@ func main() {
 	WatchConfig(cfg.Global.ConfigPath, func(newCfg *Config) {
 		// Обновляем потокобезопасный контейнер конфигурации.
 		safeConfig.Set(newCfg)
-
-		// Синхронизируем Webadmin-клиентов с новой конфигурацией (удаляем неиспользуемые,
-		// но сохраняем состояние сессий и подсервисов для продолжающих работу).
-		SyncWebadminClients(newCfg.Services)
 
 		// Применяем изменения к работающим воркерам.
 		applyConfiguration(mainCtx, safeConfig, false)
@@ -165,7 +147,7 @@ func applyConfiguration(ctx context.Context, safeConfig *SafeConfig, isInitialSt
 	// 1. Останавливаем воркеры для сервисов, которые были удалены или выключены.
 	for id, worker := range activeWorkers {
 		newSvc, exists := newServicesMap[id]
-		
+
 		// Проверяем, изменились ли retries (учитывая nil-указатели)
 		var oldRetries, newRetries int
 		if worker.config.Retries != nil {
@@ -180,12 +162,10 @@ func applyConfiguration(ctx context.Context, safeConfig *SafeConfig, isInitialSt
 		}
 
 		// Условия для остановки: сервис удален или отключен (enabled: false), или изменились параметры.
-		shouldStop := !exists || !newSvc.Enabled || 
+		shouldStop := !exists || !newSvc.Enabled ||
 			worker.config.Name != newSvc.Name ||
-			worker.config.Target != newSvc.Target || 
+			worker.config.Target != newSvc.Target ||
 			worker.config.Type != newSvc.Type ||
-			worker.config.Username != newSvc.Username ||
-			worker.config.Password != newSvc.Password ||
 			worker.config.RetryInterval != newSvc.RetryInterval ||
 			oldRetries != newRetries
 
@@ -377,7 +357,7 @@ func startHealthCheckServer(ctx context.Context, safeConfig *SafeConfig) {
 	// Возвращает актуальный статус здоровья всех контролируемых сервисов в RAM.
 	mux.HandleFunc("/api/statuses", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		
+
 		// Чтение глобальной карты под RLock и создание локальной копии
 		statusesMu.RLock()
 		responseMap := make(map[string]ServiceStatus, len(serviceStatuses))
@@ -385,33 +365,7 @@ func startHealthCheckServer(ctx context.Context, safeConfig *SafeConfig) {
 			responseMap[id] = status
 		}
 		statusesMu.RUnlock()
-		
-		// Обогащаем копию статусами подсервисов без удержания statusesMu
-		for id, status := range responseMap {
-			// Проверяем наличие клиента Webadmin в реестре
-			registryMu.Lock()
-			client, ok := clientsRegistry[id]
-			registryMu.Unlock()
-			
-			if ok && client != nil {
-				client.mu.Lock()
-				var subs []SubServiceStatus
-				for _, item := range client.subStates {
-					subs = append(subs, SubServiceStatus{
-						Name:        item.Name,
-						ServiceName: item.ServiceName,
-						Enabled:     item.Enabled,
-						ActiveState: item.Status.ActiveState,
-						SubState:    item.Status.SubState,
-						Healthy:     item.Status.ActiveState == "active" && item.Status.SubState == "running",
-					})
-				}
-				client.mu.Unlock()
-				status.SubServices = subs
-				responseMap[id] = status
-			}
-		}
-		
+
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(responseMap)
 	})
@@ -478,4 +432,3 @@ func updateServiceStatus(id string, healthy bool, err error) {
 		LastError: errMsg,
 	}
 }
-
