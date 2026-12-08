@@ -97,6 +97,9 @@ func LoadConfig() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("неверный формат DEFAULT_RETRY_INTERVAL (%s): %w", retryIntStr, err)
 	}
+	if retryIntDuration < 0 {
+		return nil, fmt.Errorf("DEFAULT_RETRY_INTERVAL должен быть неотрицательным: %s", retryIntStr)
+	}
 	cfg.Global.DefaultRetryInterval = retryIntDuration
 
 	notifyBotURL := getEnv("NOTIFY_BOT_URL", "")
@@ -198,10 +201,18 @@ func validateConfig(cfg *Config) error {
 			return fmt.Errorf("у сервиса '%s' не указана цель проверки ('target')", svc.ID)
 		}
 
+		// Проверяем число повторов и паузу независимо от настроек по умолчанию.
+		if svc.Retries != nil && *svc.Retries < 0 {
+			return fmt.Errorf("у сервиса '%s' retries должен быть неотрицательным", svc.ID)
+		}
 		// Проверка формата индивидуальной паузы перепроверки, если она задана.
 		if svc.RetryInterval != "" {
-			if _, err := time.ParseDuration(svc.RetryInterval); err != nil {
+			duration, err := time.ParseDuration(svc.RetryInterval)
+			if err != nil {
 				return fmt.Errorf("у сервиса '%s' некорректный формат retry_interval '%s': %w", svc.ID, svc.RetryInterval, err)
+			}
+			if duration < 0 {
+				return fmt.Errorf("у сервиса '%s' retry_interval должен быть неотрицательным", svc.ID)
 			}
 		}
 

@@ -25,7 +25,7 @@
             --accent-glow: rgba(59, 130, 246, 0.15);
         }
 
-        /* Сохранение компактного базового размера шрифта версии 2.0.0 */
+        /* Сохранение компактного базового размера шрифта */
         html {
             font-size: 14px;
         }
@@ -84,7 +84,7 @@
         }
 
         .logo-title {
-            font-size: 1.05rem;
+            font-size: 1.35rem;
             font-weight: 600;
             letter-spacing: -0.025em;
         }
@@ -135,6 +135,11 @@
             display: flex;
             align-items: center;
             gap: 0.5rem;
+        }
+
+        /* Заголовок списка визуально выделен над именами отдельных сервисов. */
+        .services-header .panel-title {
+            font-size: 1.2rem;
         }
 
         .grid-templates {
@@ -332,6 +337,7 @@
             display: flex;
             flex-direction: column;
             gap: 0.25rem;
+            min-width: 0;
             max-width: 70%;
         }
 
@@ -345,6 +351,27 @@
 
         .service-name .status-indicator {
             margin-right: 0.5rem;
+        }
+
+        /* Группа занимает отдельную строку, оставляя статистику и действия компактными. */
+        .group-header { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .6rem; }
+        .group-toggle { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; max-width: 100%; font-size: .95rem; font-weight: 400; }
+        .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .group-count { font-size: .85rem; color: var(--text-muted); }
+        .ungrouped-title { margin: .75rem 0; font-size: .95rem; color: var(--text-muted); }
+        .header-actions { display: flex; align-items: center; gap: .5rem; }
+        /* Размер кнопки отмены совпадает с остальными кнопками действий. */
+        #btn-revert { width: 28px; flex: 0 0 28px; }
+        #btn-revert[hidden] { display: none; }
+
+        /* На узком экране длинные имена переносятся, не перекрывая элементы управления. */
+        @media (max-width: 600px) {
+            .services-grid { grid-template-columns: minmax(0, 1fr); }
+            .service-name, .group-name { white-space: normal; overflow-wrap: anywhere; }
+            .service-name { overflow: visible; }
+            .group-toggle { flex: 1 1 100%; }
+            .services-header { flex-wrap: wrap; gap: .75rem; }
+            .services-header > div { flex-wrap: wrap; }
         }
 
         .service-id {
@@ -962,11 +989,11 @@
         <div class="logo-container">
             <span class="logo-icon">V</span>
             <h1 class="logo-title">Vigilum Admin</h1>
-            <span class="logo-badge">v2.0.0</span>
+            <span class="logo-badge">v2.1.0</span>
         </div>
-        <button class="btn btn-success" id="btn-save-all" onclick="saveAllConfig()">
+        <div class="header-actions"><button class="btn btn-success" id="btn-save-all" onclick="saveAllConfig()">
             Save Configuration
-        </button>
+        </button><button class="btn btn-secondary btn-icon" id="btn-revert" title="Discard unsaved changes" aria-label="Discard unsaved changes" onclick="openRevertModal()" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14"/></svg></button></div>
     </header>
 
     <div class="main-container">
@@ -975,7 +1002,7 @@
         <!-- Services Section -->
         <section style="display: flex; flex-direction: column; gap: 1.25rem;">
             <div class="services-header">
-                <h2 class="panel-title">🖥️ Monitored Services</h2>
+                <h2 class="panel-title"><span aria-hidden="true">🖥️</span><span>Monitored Services</span></h2>
                 <div style="display:flex; align-items:center; gap:1rem;">
                     <!-- View mode toggle: Grid (cards) or Table (compact rows) -->
                     <div class="view-toggle">
@@ -989,6 +1016,7 @@
                     <button class="btn btn-primary" onclick="openAddModal()">
                         <span>➕</span> Add Service
                     </button>
+                    <button class="btn btn-secondary" onclick="addGroup()">➕ Add Group</button>
                 </div>
             </div>
 
@@ -1068,14 +1096,14 @@
                 <span>Vigilum Panel &copy; 2026</span>
             </div>
             <div class="footer-actions">
-                <button class="btn btn-secondary" onclick="exportConfig()" title="Скачать конфигурацию">
+                <button class="btn btn-secondary" onclick="exportConfig()" title="Download configuration">
                     📥 Backup Config
                 </button>
-                <button class="btn btn-secondary" onclick="triggerImportConfig()" title="Восстановить конфигурацию из файла">
+                <button class="btn btn-secondary" onclick="triggerImportConfig()" title="Restore configuration from file">
                     📤 Restore Config
                 </button>
                 <input type="file" id="import-file-input" style="display: none;" accept=".yaml,.yml" onchange="importConfig(event)">
-                <button class="btn btn-danger" onclick="performLogout()" title="Выйти из системы">
+                <button class="btn btn-danger" onclick="performLogout()" title="Log out">
                     🚪 Logout
                 </button>
             </div>
@@ -1089,18 +1117,38 @@
                 <span class="logo-icon">V</span>
                 <h2 style="margin:0; font-family:'Outfit', sans-serif; font-weight:600;">Vigilum Admin</h2>
             </div>
-            <p class="login-subtitle">Введите учетные данные для доступа к панели</p>
+            <p class="login-subtitle">Enter your credentials to access the panel</p>
             <form id="login-form" onsubmit="performLogin(event)">
                 <div class="form-group">
-                    <label for="login-username">Имя пользователя</label>
-                    <input type="text" id="login-username" class="input-control" required placeholder="Имя пользователя">
+                    <label for="login-username">Username</label>
+                    <input type="text" id="login-username" class="input-control" required placeholder="Username">
                 </div>
                 <div class="form-group">
-                    <label for="login-password">Пароль</label>
-                    <input type="password" id="login-password" class="input-control" required placeholder="Пароль">
+                    <label for="login-password">Password</label>
+                    <input type="password" id="login-password" class="input-control" required placeholder="Password">
                 </div>
                 <div id="login-error" class="login-error" style="display: none;"></div>
-                <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 1rem; padding: 0.75rem;">Войти</button>
+                <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 1rem; padding: 0.75rem;">Log In</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Подтверждение отмены локальных изменений конфигурации. -->
+    <div class="modal-overlay" id="revert-modal">
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="revert-title">
+            <div class="modal-header"><h3 class="modal-title" id="revert-title">Discard changes?</h3></div>
+            <p>All unsaved changes to services, groups and templates will be discarded.</p>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" onclick="closeRevertModal()">Cancel</button><button type="button" class="btn btn-danger" onclick="revertChanges()">Discard Changes</button></div>
+        </div>
+    </div>
+
+    <!-- Форма создания и переименования группы. -->
+    <div class="modal-overlay" id="group-modal">
+        <div class="modal-content">
+            <div class="modal-header"><h3 class="modal-title">Group</h3></div>
+            <form class="modal-form" onsubmit="saveGroup(event)">
+                <div class="form-group"><label for="group-name">Group Name</label><input id="group-name" class="input-control" required></div>
+                <div class="modal-footer"><button type="button" class="btn btn-secondary" onclick="closeGroupModal()">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div>
             </form>
         </div>
     </div>
@@ -1123,6 +1171,10 @@
                 <div class="form-group">
                     <label for="svc-name">Service Name * (used in alerts)</label>
                     <input type="text" id="svc-name" class="input-control" required placeholder="e.g. Google Public DNS">
+                </div>
+                <div class="form-group">
+                    <label for="svc-group">Group</label>
+                    <select id="svc-group" class="input-control"></select>
                 </div>
 
                 <div class="form-group">
@@ -1278,16 +1330,16 @@
                 });
 
                 if (response.status === 401) {
-                    throw new Error('Неверное имя пользователя или пароль');
+                    throw new Error('Invalid username or password');
                 }
                 if (!response.ok) {
-                    throw new Error('Ошибка подключения к серверу');
+                    throw new Error('Failed to connect to the server');
                 }
 
                 passwordInput.value = '';
                 errorEl.style.display = 'none';
                 hideLoginScreen();
-                showToast('Вход успешно выполнен!', 'success');
+                showToast('Login successful!', 'success');
                 fetchConfig();
             } catch (err) {
                 errorEl.textContent = err.message;
@@ -1296,13 +1348,13 @@
         }
 
         async function performLogout() {
-            if (!confirm('Вы уверены, что хотите выйти из системы?')) return;
+            if (!confirm('Are you sure you want to log out?')) return;
             try {
                 const response = await fetch('/api/auth/logout', { method: 'POST' });
-                showToast('Вы вышли из системы', 'info');
+                showToast('You have logged out', 'info');
             } catch (err) {
                 console.warn('Ошибка сети при выходе:', err);
-                showToast('Вы вышли из системы', 'info');
+                showToast('You have logged out', 'info');
             } finally {
                 showLoginScreen();
             }
@@ -1315,7 +1367,7 @@
                     showLoginScreen();
                     return;
                 }
-                if (!response.ok) throw new Error('Не удалось скачать конфигурацию');
+                if (!response.ok) throw new Error('Failed to download configuration');
                 
                 // Извлекаем имя файла из заголовка Content-Disposition или генерируем локально
                 let filename = '';
@@ -1340,7 +1392,7 @@
                 a.click();
                 a.remove();
                 window.URL.revokeObjectURL(url);
-                showToast(`Конфигурация экспортирована в ${filename}`, 'success');
+                showToast(`Configuration exported to ${filename}`, 'success');
             } catch (err) {
                 showToast(err.message, 'error');
             }
@@ -1354,7 +1406,7 @@
             const file = event.target.files[0];
             if (!file) return;
 
-            if (!confirm('Вы уверены, что хотите восстановить конфигурацию из файла? Текущие настройки будут перезаписаны.')) {
+            if (!confirm('Restore configuration from file? Current settings will be overwritten.')) {
                 event.target.value = '';
                 return;
             }
@@ -1375,10 +1427,10 @@
                 }
                 if (!response.ok) {
                     const errorText = await response.text();
-                    throw new Error(`Ошибка импорта: ${errorText}`);
+                    throw new Error(`Import failed: ${errorText}`);
                 }
 
-                showToast('Конфигурация успешно восстановлена из файла!', 'success');
+                showToast('Configuration restored from file!', 'success');
                 markClean();
                 await fetchConfig();
             } catch (err) {
@@ -1416,8 +1468,10 @@
                 document.getElementById('tpl-disabled').value = currentConfig.templates.disabled || "";
 
                 renderServices();
+                return true;
             } catch (err) {
                 showToast(err.message, 'error');
+                return false;
             }
         }
 
@@ -1440,13 +1494,13 @@
                     if (!isDirty) {
                         // Если нет локальных правок, автоматически перезагружаем конфигурацию
                         lastConfigModified = lastMod;
-                        showToast('Конфигурация изменена на сервере, обновляем данные...', 'info');
+                        showToast('Configuration changed on the server; refreshing...', 'info');
                         await fetchConfig();
                     } else {
                         // Если есть локальные правки, предупреждаем пользователя
                         // Обновляем метку, чтобы вывести предупреждение только один раз на это изменение
                         lastConfigModified = lastMod;
-                        showToast('Внимание: конфигурация на сервере изменилась, но у вас есть несохраненные изменения!', 'error');
+                        showToast('Configuration changed on the server while you have unsaved changes!', 'error');
                     }
                 } else if (lastMod && !lastConfigModified) {
                     lastConfigModified = lastMod;
@@ -1504,8 +1558,67 @@
                 updateEl(gridEl);
                 updateEl(tableEl);
             });
+            updateGroupCounts();
         }
 
+        // Состояние раскрытия хранится локально и не влияет на конфигурацию мониторинга.
+        function groupState() {
+            try { return JSON.parse(localStorage.getItem('vigilumGroups') || '{}') || {}; }
+            catch (_) { return {}; }
+        }
+        function groupOptions(selected = '') {
+            const select = document.getElementById('svc-group');
+            select.replaceChildren(new Option('Ungrouped', ''));
+            (currentConfig.groups || []).forEach(group => select.add(new Option(group.name, group.id)));
+            select.value = selected;
+        }
+        let editingGroup = null;
+        function addGroup() {
+            editingGroup = null;
+            document.getElementById('group-name').value = '';
+            document.getElementById('group-modal').classList.add('active');
+            document.getElementById('group-name').focus();
+        }
+        function renameGroup(group) {
+            editingGroup = group;
+            document.getElementById('group-name').value = group.name;
+            document.getElementById('group-modal').classList.add('active');
+            document.getElementById('group-name').focus();
+        }
+        function closeGroupModal() {
+            document.getElementById('group-modal').classList.remove('active');
+        }
+        // Сохраняем изменения группы в локальной конфигурации до общего сохранения.
+        function saveGroup(event) {
+            event.preventDefault();
+            const name = document.getElementById('group-name').value.trim();
+            if (!name) return;
+            if (editingGroup) editingGroup.name = name;
+            else {
+                currentConfig.groups = currentConfig.groups || [];
+                currentConfig.groups.push({ id: 'group-' + crypto.randomUUID(), name });
+            }
+            closeGroupModal(); markDirty(); renderServices();
+        }
+        function deleteGroup(group) {
+            const count = (currentConfig.services || []).filter(s => s.group_id === group.id).length;
+            if (!confirm(`Delete group "${group.name}"? ${count} service(s) will be moved out of the group.`)) return;
+            currentConfig.services.forEach(s => { if (s.group_id === group.id) delete s.group_id; });
+            currentConfig.groups = currentConfig.groups.filter(g => g.id !== group.id);
+            markDirty(); renderServices();
+        }
+        // Счётчики рассчитываются по всем сервисам группы независимо от фильтра.
+        function updateGroupCounts() {
+            document.querySelectorAll('[data-group-count]').forEach(el => {
+                const services = (currentConfig.services || []).filter(s => s.group_id === el.dataset.groupCount);
+                const counts = { online: 0, offline: 0, disabled: 0, unknown: 0 };
+                services.forEach(s => {
+                    const status = serviceStatuses[s.id];
+                    counts[!s.enabled ? 'disabled' : !status ? 'unknown' : status.healthy ? 'online' : 'offline']++;
+                });
+                el.textContent = `Total: ${services.length} · 🟢 ${counts.online} · 🔴 ${counts.offline} · ⚪ ${counts.disabled} · ⏳ ${counts.unknown}`;
+            });
+        }
 
         // Render services — applies filter, then dispatches to grid or table view
         function renderServices() {
@@ -1514,6 +1627,48 @@
 
             // Compute filtered list
             const allServices = currentConfig.services || [];
+            const groups = currentConfig.groups || [];
+            if (groups.length) {
+                container.className = '';
+                const state = groupState();
+                const filtered = filterServices(allServices);
+                [...groups].sort((a, b) => a.name.localeCompare(b.name)).forEach(group => {
+                    const members = allServices.filter(s => s.group_id === group.id);
+                    const matchesName = filterQuery && group.name.toLowerCase().includes(filterQuery);
+                    const visible = sortServices(matchesName ? members : filtered.filter(s => s.group_id === group.id));
+                    if (filterQuery && !matchesName && !visible.length) return;
+                    const section = document.createElement('section');
+                    section.style.marginBottom = '1rem';
+                    const header = document.createElement('div');
+                    header.className = 'group-header';
+                    const toggle = document.createElement('button');
+                    toggle.className = 'btn btn-secondary group-toggle';
+                    const expanded = filterQuery ? true : !!state[group.id];
+                    const icon = document.createElement('span'); icon.textContent = `${expanded ? '▾' : '▸'} 📁`;
+                    const name = document.createElement('span'); name.className = 'group-name'; name.textContent = group.name; name.title = group.name;
+                    toggle.append(icon, name);
+                    toggle.onclick = () => { const s = groupState(); s[group.id] = !s[group.id]; localStorage.setItem('vigilumGroups', JSON.stringify(s)); renderServices(); };
+                    const counts = document.createElement('span'); counts.className = 'group-count'; counts.dataset.groupCount = group.id;
+                    const edit = document.createElement('button'); edit.className = 'btn btn-secondary btn-icon'; edit.textContent = '✏️'; edit.title = 'Rename group'; edit.onclick = () => renameGroup(group);
+                    const remove = document.createElement('button'); remove.className = 'btn btn-danger btn-icon'; remove.textContent = '🗑️'; remove.title = 'Delete group'; remove.onclick = () => deleteGroup(group);
+                    header.append(toggle, counts, edit, remove); section.appendChild(header);
+                    if (expanded) {
+                        const content = document.createElement('div'); content.className = viewMode === 'grid' ? 'services-grid' : '';
+                        if (viewMode === 'grid') renderServicesGrid(content, visible); else renderServicesTable(content, visible);
+                        section.appendChild(content);
+                    }
+                    container.appendChild(section);
+                });
+                const loose = sortServices(filtered.filter(s => !s.group_id));
+                if (loose.length) {
+                    const heading = document.createElement('h3'); heading.className = 'ungrouped-title'; heading.textContent = 'Ungrouped'; container.appendChild(heading);
+                    const section = document.createElement('div'); section.className = viewMode === 'grid' ? 'services-grid' : '';
+                    if (viewMode === 'grid') renderServicesGrid(section, loose); else renderServicesTable(section, loose);
+                    container.appendChild(section);
+                }
+                updateDOMStatuses();
+                return;
+            }
             let services = filterServices(allServices);
 
             // Apply sorting
@@ -1570,7 +1725,7 @@
                 // Для веб-сервисов делаем адрес хоста кликабельной внешней ссылкой
                 let targetHtml = svc.target;
                 if (svc.type === 'http' || svc.type === 'https') {
-                    targetHtml = `<a href="${svc.target}" target="_blank" rel="noopener noreferrer" class="service-link" title="Открыть ${svc.target}">${svc.target}</a>`;
+                    targetHtml = `<a href="${svc.target}" target="_blank" rel="noopener noreferrer" class="service-link" title="Open ${svc.target}">${svc.target}</a>`;
                 }
 
                 let detailsHtml = `
@@ -1633,7 +1788,7 @@
                 // Для веб-сервисов делаем адрес хоста кликабельной внешней ссылкой
                 let targetHtml = svc.target;
                 if (svc.type === 'http' || svc.type === 'https') {
-                    targetHtml = `<a href="${svc.target}" target="_blank" rel="noopener noreferrer" class="service-link" title="Открыть ${svc.target}">${svc.target}</a>`;
+                    targetHtml = `<a href="${svc.target}" target="_blank" rel="noopener noreferrer" class="service-link" title="Open ${svc.target}">${svc.target}</a>`;
                 }
 
                 rows += `
@@ -1687,6 +1842,14 @@
 
         // Toggle service enabled state via fast API
         async function toggleServiceEnabled(id, enabled) {
+            // При несохранённых изменениях сохраняем переключение вместе с остальной конфигурацией.
+            if (isDirty) {
+                const svc = currentConfig.services.find(s => s.id === id);
+                if (svc) svc.enabled = enabled;
+                renderServices();
+                showToast('This change will apply after saving the configuration', 'info');
+                return;
+            }
             try {
                 const response = await fetch('/api/services/toggle', {
                     method: 'POST',
@@ -1723,6 +1886,7 @@
 
         // Add / Edit Modal Actions
         function openAddModal() {
+            groupOptions();
             document.getElementById('form-mode').value = 'add';
             document.getElementById('modal-title').textContent = 'Add New Service';
             document.getElementById('btn-submit').textContent = 'Add Service';
@@ -1749,6 +1913,7 @@
         function openEditModal(id) {
             const svc = currentConfig.services.find(s => s.id === id);
             if (!svc) return;
+            groupOptions(svc.group_id || '');
 
             document.getElementById('form-mode').value = 'edit';
             document.getElementById('modal-title').textContent = 'Edit Service';
@@ -1822,6 +1987,7 @@
             const serviceData = {
                 id, name, type, target, enabled,
                 retries,
+                group_id: document.getElementById('svc-group').value || undefined,
                 retry_interval: retry_interval || undefined
             };
 
@@ -1847,6 +2013,7 @@
         function copyService(id) {
             const svc = currentConfig.services.find(s => s.id === id);
             if (!svc) return;
+            groupOptions(svc.group_id || '');
 
             document.getElementById('form-mode').value = 'add';
             document.getElementById('modal-title').textContent = 'Copy Service';
@@ -1915,11 +2082,11 @@
                 showToast('Configuration successfully saved and applied!', 'success');
                 // Clear dirty indicator — config is now persisted to disk
                 markClean();
+                await fetchConfig();
             } catch (err) {
                 showToast(err.message, 'error');
             } finally {
                 toggleLoading(false);
-                fetchConfig(); // Reload from server to verify
             }
         }
 
@@ -1998,6 +2165,7 @@
             const btn = document.getElementById('btn-save-all');
             btn.classList.add('btn-save-dirty');
             btn.innerHTML = '⚠️ Save Configuration';
+            document.getElementById('btn-revert').hidden = false;
         }
 
         // Clear dirty indicator after a successful save to disk
@@ -2006,6 +2174,18 @@
             const btn = document.getElementById('btn-save-all');
             btn.classList.remove('btn-save-dirty');
             btn.innerHTML = 'Save Configuration';
+            document.getElementById('btn-revert').hidden = true;
+        }
+
+        // Отмена загружает актуальную конфигурацию сервера и сбрасывает признак изменений только при успехе.
+        function openRevertModal() { if (isDirty) document.getElementById('revert-modal').classList.add('active'); }
+        function closeRevertModal() { document.getElementById('revert-modal').classList.remove('active'); }
+        async function revertChanges() {
+            closeRevertModal();
+            if (await fetchConfig()) {
+                markClean();
+                showToast('Unsaved changes discarded', 'success');
+            }
         }
     </script>
 </body>
