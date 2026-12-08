@@ -989,7 +989,7 @@
         <div class="logo-container">
             <span class="logo-icon">V</span>
             <h1 class="logo-title">Vigilum Admin</h1>
-            <span class="logo-badge">v2.1.0</span>
+            <span class="logo-badge">v2.1.1</span>
         </div>
         <div class="header-actions"><button class="btn btn-success" id="btn-save-all" onclick="saveAllConfig()">
             Save Configuration
@@ -1596,7 +1596,14 @@
             if (editingGroup) editingGroup.name = name;
             else {
                 currentConfig.groups = currentConfig.groups || [];
-                currentConfig.groups.push({ id: 'group-' + crypto.randomUUID(), name });
+                // Случайные байты доступны и по HTTP; проверка ID предотвращает совпадение с существующей группой.
+                let id;
+                do {
+                    const bytes = new Uint8Array(16);
+                    window.crypto.getRandomValues(bytes);
+                    id = 'group-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+                } while (currentConfig.groups.some(group => group.id === id));
+                currentConfig.groups.push({ id, name });
             }
             closeGroupModal(); markDirty(); renderServices();
         }

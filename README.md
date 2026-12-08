@@ -259,7 +259,7 @@ version: '3.8'
 services:
   # Основной демон мониторинга Vigilum
   vigilum:
-    image: vigilum:2.1.0
+    image: vigilum:2.1.1
     container_name: vigilum
     restart: unless-stopped
     volumes:
@@ -277,7 +277,7 @@ services:
 
   # Панель управления конфигурациями Vigilum Admin
   vigilum-admin:
-    image: vigilum-admin:2.1.0
+    image: vigilum-admin:2.1.1
     container_name: vigilum-admin
     restart: unless-stopped
     volumes:
@@ -286,13 +286,22 @@ services:
       - CONFIG_PATH=/app/config.yaml
       - PORT=8080                                     # Внутренний порт приложения
       - LOG_LEVEL=INFO                                # Уровень логирования (DEBUG, INFO, WARN, ERROR)
-      - ADMIN_USERNAME=admin                          # Логин для входа в веб-панель
-      - ADMIN_PASSWORD=admin                          # Пароль для входа в веб-панель (измените на надежный!)
+      - ADMIN_USERNAME=${ADMIN_USERNAME}             # Логин для входа в веб-панель
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}             # Надёжный пароль для входа в веб-панель
       - VIGILUM_API_URL=http://vigilum:8080           # URL-адрес демона Vigilum внутри Docker-сети
       - TZ=Europe/Moscow                              # Настройка часового пояса событий
     ports:
       - "18082:8080"                                  # Внешний порт панели администрирования
 ```
+
+Рядом с этим `docker-compose.yml` создайте файл `.env` со своими значениями:
+
+```dotenv
+ADMIN_USERNAME=your_admin_username
+ADMIN_PASSWORD=replace_with_a_strong_password
+```
+
+Ограничьте доступ к файлу (`chmod 600 .env`), не публикуйте его и не добавляйте в Git. Переменные окружения контейнера также доступны администраторам Docker, поэтому защищайте доступ к серверу и Docker. Этот пример относится к приведённому выше Compose-файлу; поставляемый в репозитории `docker-compose.yml` предназначен для локального тестирования и имеет собственные настройки.
 
 ### Запуск и управление
 
@@ -309,7 +318,7 @@ services:
    docker compose logs -f vigilum-admin
    ```
 4. **Проверка работоспособности**:
-   * Панель администрирования доступна в браузере по адресу: `http://localhost:18082` (введите логин и пароль, указанные в `docker-compose.yml`).
+   * Панель администрирования доступна в браузере по адресу: `http://localhost:18082` (введите логин и пароль из `.env`).
    * Проверить встроенный healthcheck демона Vigilum можно командой:
      ```bash
      curl http://localhost:18080/health
