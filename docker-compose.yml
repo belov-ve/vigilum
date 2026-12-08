@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: build/Dockerfile
-    image: vigilum:2.1.0
+    image: vigilum:2.1.1
     container_name: vigilum
     volumes:
       - ./config.yaml:/app/config.yaml
@@ -37,7 +37,7 @@ services:
     build:
       context: .
       dockerfile: build/admin/Dockerfile
-    image: vigilum-admin:2.1.0
+    image: vigilum-admin:2.1.1
     container_name: vigilum-admin
     volumes:
       - ./config.yaml:/app/config.yaml
@@ -77,6 +77,8 @@ services:
     depends_on:
       - vigilum
     restart: unless-stopped
+
+
 # networks:
 #   vigilum_net:
 #     driver: bridge
