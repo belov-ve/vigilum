@@ -46,11 +46,19 @@ type ServiceConfig struct {
 	Enabled       bool   `yaml:"enabled" json:"enabled"`
 	Retries       *int   `yaml:"retries,omitempty" json:"retries"`
 	RetryInterval string `yaml:"retry_interval,omitempty" json:"retry_interval,omitempty"`
+	GroupID       string `yaml:"group_id,omitempty" json:"group_id,omitempty"` // Необязательная принадлежность к одной группе.
+}
+
+// GroupConfig описывает папку сервисов с постоянным идентификатором.
+type GroupConfig struct {
+	ID   string `yaml:"id" json:"id"`
+	Name string `yaml:"name" json:"name"`
 }
 
 // Глобальная структура YAML-файла конфигурации.
 type Config struct {
 	Templates            TemplatesConfig `yaml:"templates" json:"templates"`
+	Groups               []GroupConfig   `yaml:"groups,omitempty" json:"groups"`
 	Services             []ServiceConfig `yaml:"services" json:"services"`
 	DefaultRetries       int             `yaml:"-" json:"default_retries"`        // Значение по умолчанию для количества попыток
 	DefaultRetryInterval string          `yaml:"-" json:"default_retry_interval"` // Значение по умолчанию для паузы перепроверки
@@ -691,8 +699,19 @@ func writeConfigFile(cfg Config) error {
 // Валидирует параметры конфигурации на корректность.
 func validateConfig(cfg Config) error {
 	seenIDs := make(map[string]bool)
+	// Ссылки сервисов проверяются по уникальным идентификаторам существующих групп.
+	groups := make(map[string]bool)
+	for _, group := range cfg.Groups {
+		if group.ID == "" || group.Name == "" || groups[group.ID] {
+			return fmt.Errorf("invalid or duplicate group: %q", group.ID)
+		}
+		groups[group.ID] = true
+	}
 
 	for _, svc := range cfg.Services {
+		if svc.GroupID != "" && !groups[svc.GroupID] {
+			return fmt.Errorf("service '%s' references unknown group '%s'", svc.ID, svc.GroupID)
+		}
 		if svc.ID == "" {
 			return errors.New("each service must have an 'id'")
 		}
@@ -724,10 +743,18 @@ func validateConfig(cfg Config) error {
 			}
 		}
 
+		// Повторы и пауза не могут быть отрицательными.
+		if svc.Retries != nil && *svc.Retries < 0 {
+			return fmt.Errorf("service '%s' retries must be non-negative", svc.ID)
+		}
 		// Проверяем формат retry_interval, если задан.
 		if svc.RetryInterval != "" {
-			if _, err := time.ParseDuration(svc.RetryInterval); err != nil {
+			duration, err := time.ParseDuration(svc.RetryInterval)
+			if err != nil {
 				return fmt.Errorf("service '%s' has invalid retry_interval format: %w", svc.ID, err)
+			}
+			if duration < 0 {
+				return fmt.Errorf("service '%s' retry_interval must be non-negative", svc.ID)
 			}
 		}
 	}

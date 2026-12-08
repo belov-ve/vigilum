@@ -41,7 +41,7 @@ var (
 func main() {
 	// 1. Инициализация структурированного логирования со строгими уровнями.
 	initLogger()
-	slog.Info("Запуск сервиса Vigilum v2.0.0")
+	slog.Info("Запуск сервиса Vigilum v2.1.0")
 
 	// 2. Первоначальная загрузка конфигурации.
 	cfg, err := LoadConfig()
@@ -265,6 +265,10 @@ func runServiceMonitorLoop(ctx context.Context, safeConfig *SafeConfig, svc Serv
 		case <-timer.C:
 			// Выполняем проверку с учетом повторов при ошибках.
 			err := RunCheckWithRetries(ctx, safeConfig, svc)
+			// Отмена воркера означает завершение мониторинга, а не отказ проверяемого сервиса.
+			if ctx.Err() != nil {
+				return
+			}
 			isCurrentHealthy := (err == nil)
 
 			// Проверяем наличие предыдущего статуса в глобальной карте ДО ее обновления.
