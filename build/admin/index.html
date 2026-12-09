@@ -358,6 +358,9 @@
         .group-toggle { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; max-width: 100%; font-size: .95rem; font-weight: 400; }
         .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .group-count { font-size: .85rem; color: var(--text-muted); }
+        /* Подсветка обозначает допустимую область переноса сервиса. */
+        .drop-target-active { outline: 2px dashed var(--primary); outline-offset: 3px; }
+        .service-dragging { opacity: .45; }
         .ungrouped-title { margin: .75rem 0; font-size: .95rem; color: var(--text-muted); }
         .header-actions { display: flex; align-items: center; gap: .5rem; }
         /* Размер кнопки отмены совпадает с остальными кнопками действий. */
@@ -989,7 +992,7 @@
         <div class="logo-container">
             <span class="logo-icon">V</span>
             <h1 class="logo-title">Vigilum Admin</h1>
-            <span class="logo-badge">v2.1.1</span>
+            <span class="logo-badge">v2.2.0</span>
         </div>
         <div class="header-actions"><button class="btn btn-success" id="btn-save-all" onclick="saveAllConfig()">
             Save Configuration
@@ -1566,6 +1569,42 @@
             try { return JSON.parse(localStorage.getItem('vigilumGroups') || '{}') || {}; }
             catch (_) { return {}; }
         }
+        // Перетаскивание меняет только локальную конфигурацию до её сохранения.
+        let draggedServiceId = null;
+        function enableServiceDrag(element, service) {
+            element.draggable = true;
+            element.addEventListener('dragstart', event => {
+                draggedServiceId = service.id;
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', service.id);
+                element.classList.add('service-dragging');
+            });
+            element.addEventListener('dragend', () => {
+                draggedServiceId = null;
+                document.querySelectorAll('.drop-target-active, .service-dragging').forEach(el => el.classList.remove('drop-target-active', 'service-dragging'));
+            });
+        }
+        function enableGroupDrop(element, groupID) {
+            element.addEventListener('dragover', event => {
+                if (!draggedServiceId) return;
+                event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+                element.classList.add('drop-target-active');
+            });
+            element.addEventListener('dragleave', event => {
+                if (!element.contains(event.relatedTarget)) element.classList.remove('drop-target-active');
+            });
+            element.addEventListener('drop', event => {
+                if (!draggedServiceId) return;
+                event.preventDefault(); event.stopPropagation();
+                const service = (currentConfig.services || []).find(s => s.id === draggedServiceId);
+                if (service && (service.group_id || '') !== groupID) {
+                    if (groupID) service.group_id = groupID; else delete service.group_id;
+                    markDirty();
+                }
+                draggedServiceId = null;
+                renderServices();
+            });
+        }
         function groupOptions(selected = '') {
             const select = document.getElementById('svc-group');
             select.replaceChildren(new Option('Ungrouped', ''));
@@ -1648,6 +1687,7 @@
                     section.style.marginBottom = '1rem';
                     const header = document.createElement('div');
                     header.className = 'group-header';
+                    enableGroupDrop(header, group.id);
                     const toggle = document.createElement('button');
                     toggle.className = 'btn btn-secondary group-toggle';
                     const expanded = filterQuery ? true : !!state[group.id];
@@ -1667,8 +1707,8 @@
                     container.appendChild(section);
                 });
                 const loose = sortServices(filtered.filter(s => !s.group_id));
-                if (loose.length) {
-                    const heading = document.createElement('h3'); heading.className = 'ungrouped-title'; heading.textContent = 'Ungrouped'; container.appendChild(heading);
+                if (loose.length || !filterQuery) {
+                    const heading = document.createElement('h3'); heading.className = 'ungrouped-title'; heading.textContent = 'Ungrouped'; enableGroupDrop(heading, ''); container.appendChild(heading);
                     const section = document.createElement('div'); section.className = viewMode === 'grid' ? 'services-grid' : '';
                     if (viewMode === 'grid') renderServicesGrid(section, loose); else renderServicesTable(section, loose);
                     container.appendChild(section);
@@ -1782,6 +1822,7 @@
                     </div>
                 `;
                 container.appendChild(card);
+                enableServiceDrag(card, svc);
             });
         }
 
@@ -1845,6 +1886,8 @@
                 </table>
             `;
             container.appendChild(wrapper);
+            // Строки связываются с исходными объектами без встраивания ID в обработчики событий.
+            wrapper.querySelectorAll('tbody tr').forEach((row, index) => enableServiceDrag(row, services[index]));
         }
 
         // Toggle service enabled state via fast API
