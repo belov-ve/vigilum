@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata"
+
+	"vigilum/version"
 )
 
 // Состояние запущенного воркера мониторинга сервиса.
@@ -41,7 +43,7 @@ var (
 func main() {
 	// 1. Инициализация структурированного логирования со строгими уровнями.
 	initLogger()
-	slog.Info("Запуск сервиса Vigilum v2.1.1")
+	slog.Info("Запуск сервиса Vigilum v" + version.Version())
 
 	// 2. Первоначальная загрузка конфигурации.
 	cfg, err := LoadConfig()

@@ -44,7 +44,7 @@ type Config struct {
 		DefaultRetryInterval time.Duration
 		NotifyBotURL         string
 		NotifyBotHealthURL   string
-	}
+	} `yaml:"-"`
 }
 
 // Потокобезопасный контейнер для хранения активной конфигурации.
@@ -82,6 +82,9 @@ func LoadConfig() (*Config, error) {
 	pollDuration, err := time.ParseDuration(pollStr)
 	if err != nil {
 		return nil, fmt.Errorf("неверный формат POLL_INTERVAL (%s): %w", pollStr, err)
+	}
+	if pollDuration <= 0 {
+		return nil, fmt.Errorf("POLL_INTERVAL должен быть больше нуля: %s", pollStr)
 	}
 	cfg.Global.PollInterval = pollDuration
 

@@ -3,6 +3,9 @@ templates:
     up: "\U0001F7E2 Сервис {name} доступен / восстановлен"
     enabled: "\U0001F535 Включен мониторинг сервиса {name}"
     disabled: "\U0001F7E1 Отключен мониторинг сервиса {name}"
+groups:
+    - id: group-f5a6c143-7f8c-40cf-830f-8687d884bdd7
+      name: Google service
 services:
     - id: google-dns
       name: Google Public DNS
@@ -11,6 +14,7 @@ services:
       enabled: true
       retries: 5
       retry_interval: 5s
+      group_id: group-f5a6c143-7f8c-40cf-830f-8687d884bdd7
     - id: google-http
       name: Google Search HTTP
       type: https
@@ -18,6 +22,7 @@ services:
       enabled: true
       retries: 5
       retry_interval: 5s
+      group_id: group-f5a6c143-7f8c-40cf-830f-8687d884bdd7
     - id: self-tcp
       name: Vigilum Self TCP Check
       type: tcp

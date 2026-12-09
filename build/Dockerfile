@@ -10,6 +10,12 @@ RUN go mod download
 
 # Копирование исходного кода приложения
 COPY build/app/ ./app/
+# Встраиваем общий источник версии в бинарный файл.
+COPY build/version/ ./version/
+
+# Проверяем совпадение тега Compose со встроенной версией.
+ARG VIGILUM_VERSION
+RUN test -z "$VIGILUM_VERSION" || test "VIGILUM_VERSION=$VIGILUM_VERSION" = "$(cat version/version.env)"
 
 # Сборка статического бинарного файла Go (отключаем CGO для переносимости)
 RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o vigilum ./app
