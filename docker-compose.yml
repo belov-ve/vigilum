@@ -4,9 +4,7 @@ services:
     build:
       context: .
       dockerfile: build/Dockerfile
-      args:
-        VIGILUM_VERSION: ${VIGILUM_VERSION}
-    image: vigilum:${VIGILUM_VERSION:?Use --env-file build/version/version.env}
+    image: vigilum:2.2.1
     container_name: vigilum
     volumes:
       - ./config.yaml:/app/config.yaml:ro
@@ -39,9 +37,7 @@ services:
     build:
       context: .
       dockerfile: build/admin/Dockerfile
-      args:
-        VIGILUM_VERSION: ${VIGILUM_VERSION}
-    image: vigilum-admin:${VIGILUM_VERSION:?Use --env-file build/version/version.env}
+    image: vigilum-admin:2.2.1
     container_name: vigilum-admin
     volumes:
       - ./config.yaml:/app/config.yaml
@@ -82,6 +78,8 @@ services:
     depends_on:
       - vigilum
     restart: unless-stopped
+
+
 # networks:
 #   vigilum_net:
 #     driver: bridge
