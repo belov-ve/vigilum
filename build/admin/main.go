@@ -3,24 +3,29 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata"
 
 	"gopkg.in/yaml.v3"
+	"vigilum/version"
 )
 
 // Вшиваем HTML-код фронтенда прямо в бинарник с помощью директивы go:embed.
@@ -103,7 +108,7 @@ func main() {
 	// Инициализируем глобальный логгер с учетом уровня логирования из переменной окружения LOG_LEVEL.
 	initLogger()
 
-	slog.Info("Запуск административной панели vigilum-admin...")
+	slog.Info("Запуск административной панели vigilum-admin v" + version.Version())
 
 	// Получаем порт для HTTP-сервера.
 	port := os.Getenv("PORT")
@@ -141,11 +146,9 @@ func main() {
 	adminUser = os.Getenv("ADMIN_USERNAME")
 	adminPass = os.Getenv("ADMIN_PASSWORD")
 
-	if adminUser == "" || adminPass == "" {
-		slog.Warn("Переменные окружения ADMIN_USERNAME или ADMIN_PASSWORD не заданы!")
-		slog.Warn("Используются стандартные учетные данные: логин 'admin', пароль 'admin'")
-		adminUser = "admin"
-		adminPass = "admin"
+	if strings.TrimSpace(adminUser) == "" || strings.TrimSpace(adminPass) == "" {
+		slog.Error("Задайте непустые ADMIN_USERNAME и ADMIN_PASSWORD")
+		os.Exit(1)
 	}
 
 	// Создаем роутер.
@@ -374,7 +377,8 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Expires", "0")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(indexHTML)
+	// Подставляем версию из общего файла в безопасное текстовое содержимое страницы.
+	_, _ = w.Write([]byte(strings.ReplaceAll(string(indexHTML), "{{VIGILUM_VERSION}}", html.EscapeString(version.Version()))))
 }
 
 // GET /api/config: Читает config.yaml и отдает его в JSON-формате.
@@ -384,15 +388,14 @@ func handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	configMu.Lock()
 	defer configMu.Unlock()
 
-	cfg, err := readConfigFile()
+	cfg, revision, err := readConfigFile()
 	if err != nil {
 		slog.Error("Не удалось прочитать файл конфигурации", "path", configPath, "error", err)
 		http.Error(w, "Failed to read configuration file: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	// Добавляем заголовок с меткой времени изменения файла для синхронизации
-	setConfigLastModifiedHeader(w)
+	w.Header().Set("X-Config-Revision", revision)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(cfg)
@@ -425,6 +428,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	configMu.Lock()
 	defer configMu.Unlock()
 
+	if !checkConfigRevision(w, r) {
+		return
+	}
+
 	// Записываем обновленные данные в файл.
 	if err := writeConfigFile(newCfg); err != nil {
 		slog.Error("Не удалось записать конфигурацию в файл", "path", configPath, "error", err)
@@ -433,8 +440,8 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("Конфигурация успешно обновлена администратором")
-	// Добавляем заголовок с меткой времени изменения файла для синхронизации
-	setConfigLastModifiedHeader(w)
+	// Возвращаем редакцию сохранённого файла.
+	setConfigRevisionHeader(w)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"saved"}`))
 }
@@ -466,12 +473,15 @@ func handleToggleService(w http.ResponseWriter, r *http.Request) {
 	defer configMu.Unlock()
 
 	// Читаем текущий файл.
-	cfg, err := readConfigFile()
+	cfg, revision, err := readConfigFile()
 	if err != nil {
 		http.Error(w, "Failed to read configuration: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
+	if !matchConfigRevision(w, r, revision) {
+		return
+	}
 	// Ищем сервис по ID и меняем его флаг enabled.
 	found := false
 	for i := range cfg.Services {
@@ -494,8 +504,8 @@ func handleToggleService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("Статус мониторинга сервиса изменен", "id", req.ID, "enabled", req.Enabled)
-	// Добавляем заголовок с меткой времени изменения файла для синхронизации
-	setConfigLastModifiedHeader(w)
+	// Возвращаем редакцию сохранённого файла.
+	setConfigRevisionHeader(w)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
@@ -566,6 +576,10 @@ func handleImportConfig(w http.ResponseWriter, r *http.Request) {
 	configMu.Lock()
 	defer configMu.Unlock()
 
+	if !checkConfigRevision(w, r) {
+		return
+	}
+
 	// Записываем валидированную конфигурацию на диск.
 	if err := writeConfigFile(cfg); err != nil {
 		slog.Error("Не удалось записать импортируемую конфигурацию", "error", err)
@@ -574,8 +588,8 @@ func handleImportConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("Конфигурация успешно импортирована из файла администратором")
-	// Добавляем заголовок с меткой времени изменения файла для синхронизации
-	setConfigLastModifiedHeader(w)
+	// Возвращаем редакцию сохранённого файла.
+	setConfigRevisionHeader(w)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"imported"}`))
 }
@@ -628,34 +642,18 @@ func fetchDefaultsAsync(ctx context.Context) {
 
 // Вспомогательная функция чтения файла конфигурации.
 // Выполняет неблокирующее чтение из локального кэша и файла без внешних HTTP-запросов.
-func readConfigFile() (*Config, error) {
-	fileBytes, err := os.ReadFile(configPath)
+func readConfigFile() (*Config, string, error) {
+	fileBytes, err := readConfigBytes()
 	if err != nil {
-		if os.IsNotExist(err) {
-			// Определяем значения по умолчанию из локального кэша или переменных окружения
-			retriesVal := defaultRetries
-			retryIntervalVal := defaultRetryInterval
-
-			defaultsMu.Lock()
-			if defaultsFetched {
-				retriesVal = cachedDefaultRetries
-				retryIntervalVal = cachedDefaultRetryInterval
-			}
-			defaultsMu.Unlock()
-
-			// Если файл не существует, возвращаем пустую конфигурацию.
-			return &Config{
-				Services:             []ServiceConfig{},
-				DefaultRetries:       retriesVal,
-				DefaultRetryInterval: retryIntervalVal,
-			}, nil
-		}
-		return nil, err
+		return nil, "", err
 	}
 
 	var cfg Config
 	if err := yaml.Unmarshal(fileBytes, &cfg); err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if cfg.Services == nil {
+		cfg.Services = []ServiceConfig{}
 	}
 
 	// Определяем значения по умолчанию из локального кэша или переменных окружения
@@ -673,15 +671,51 @@ func readConfigFile() (*Config, error) {
 	cfg.DefaultRetries = retriesVal
 	cfg.DefaultRetryInterval = retryIntervalVal
 
-	return &cfg, nil
+	return &cfg, configRevision(fileBytes), nil
 }
 
-// Добавляет заголовок X-Config-Last-Modified со временем последнего изменения файла конфигурации.
-// Это необходимо фронтенду для автоматического отслеживания внешних изменений.
-func setConfigLastModifiedHeader(w http.ResponseWriter) {
-	info, err := os.Stat(configPath)
-	if err == nil {
-		w.Header().Set("X-Config-Last-Modified", fmt.Sprintf("%d", info.ModTime().Unix()))
+// Отсутствующий файл считается пустой конфигурацией.
+func readConfigBytes() ([]byte, error) {
+	data, err := os.ReadFile(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// Хеш содержимого различает и изменения, сделанные в одну секунду.
+func configRevision(data []byte) string {
+	return fmt.Sprintf("\"%x\"", sha256.Sum256(data))
+}
+
+// Проверяем редакцию под тем же мьютексом, который защищает запись.
+func checkConfigRevision(w http.ResponseWriter, r *http.Request) bool {
+	data, err := readConfigBytes()
+	if err != nil {
+		http.Error(w, "Failed to read configuration revision", http.StatusInternalServerError)
+		return false
+	}
+	return matchConfigRevision(w, r, configRevision(data))
+}
+
+// Запрос на изменение должен ссылаться на редакцию открытого снимка.
+func matchConfigRevision(w http.ResponseWriter, r *http.Request, revision string) bool {
+	expected := r.Header.Get("If-Match")
+	if expected == "" {
+		http.Error(w, "Configuration revision is required. Reload the page.", http.StatusPreconditionRequired)
+		return false
+	}
+	if expected != revision {
+		http.Error(w, "Configuration changed. Reload it before saving again.", http.StatusPreconditionFailed)
+		return false
+	}
+	return true
+}
+
+// Возвращаем редакцию конфигурации для отслеживания изменений в панели.
+func setConfigRevisionHeader(w http.ResponseWriter) {
+	if data, err := readConfigBytes(); err == nil {
+		w.Header().Set("X-Config-Revision", configRevision(data))
 	}
 }
 
@@ -692,8 +726,40 @@ func writeConfigFile(cfg Config) error {
 		return err
 	}
 
-	// Записываем с правами 0644.
-	return os.WriteFile(configPath, yamlBytes, 0644)
+	// Готовим файл рядом с оригиналом, чтобы замена выполнялась атомарно.
+	mode := os.FileMode(0600)
+	if info, err := os.Stat(configPath); err == nil {
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(configPath), ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if err := tmp.Chmod(mode); err != nil {
+		return err
+	}
+	if _, err := tmp.Write(yamlBytes); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), configPath); err != nil {
+		// Docker запрещает заменять точку монтирования отдельного файла.
+		// В этом случае обновляем содержимое того же файла, видимого обоим контейнерам.
+		if errors.Is(err, syscall.EBUSY) {
+			return os.WriteFile(configPath, yamlBytes, mode)
+		}
+		return fmt.Errorf("atomic replace failed: %w", err)
+	}
+	return nil
 }
 
 // Валидирует параметры конфигурации на корректность.
@@ -764,6 +830,7 @@ func validateConfig(cfg Config) error {
 
 // GET /api/statuses: Запрашивает текущие статусы у демона Vigilum и проксирует их клиенту.
 func handleGetStatuses(w http.ResponseWriter, r *http.Request) {
+	setConfigRevisionHeader(w)
 	// Отладочное логирование запроса статусов
 	slog.Debug("Получен запрос статусов сервисов, проксирование к демону Vigilum", "url", vigilumAPIURL)
 	client := http.Client{
@@ -789,8 +856,6 @@ func handleGetStatuses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Добавляем заголовок с меткой времени изменения файла для синхронизации
-	setConfigLastModifiedHeader(w)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	// Отладочное логирование успешного проксирования статусов

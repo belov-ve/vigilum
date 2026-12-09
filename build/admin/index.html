@@ -992,7 +992,7 @@
         <div class="logo-container">
             <span class="logo-icon">V</span>
             <h1 class="logo-title">Vigilum Admin</h1>
-            <span class="logo-badge">v2.2.0</span>
+            <span class="logo-badge">v{{VIGILUM_VERSION}}</span>
         </div>
         <div class="header-actions"><button class="btn btn-success" id="btn-save-all" onclick="saveAllConfig()">
             Save Configuration
@@ -1239,8 +1239,9 @@
             services: []
         };
         let serviceStatuses = {};
-        // Последняя известная временная метка изменения конфигурации на сервере
-        let lastConfigModified = null;
+        // Редакция открытой конфигурации и редакция последнего предупреждения.
+        let configRevision = null;
+        let warnedRevision = null;
 
         // Возвращает отображаемое имя для типа проверки
         function getCheckTypeDisplayName(type) {
@@ -1289,7 +1290,12 @@
             if (type === 'success') icon = '✅';
             if (type === 'error') icon = '❌';
 
-            toast.innerHTML = `<span class="toast-icon">${icon}</span><span>${message}</span>`;
+            const iconElement = document.createElement('span');
+            iconElement.className = 'toast-icon';
+            iconElement.textContent = icon;
+            const text = document.createElement('span');
+            text.textContent = message;
+            toast.append(iconElement, text);
             container.appendChild(toast);
             
             // Trigger animation
@@ -1421,6 +1427,7 @@
             try {
                 const response = await fetch('/api/config/import', {
                     method: 'POST',
+                    headers: { 'If-Match': configRevision || '' },
                     body: formData
                 });
 
@@ -1445,7 +1452,8 @@
         }
 
         // Fetch config from API
-        async function fetchConfig() {
+        async function fetchConfig(onlyIfClean = false) {
+            const previousRevision = configRevision;
             try {
                 const response = await fetch('/api/config');
                 if (response.status === 401) {
@@ -1454,15 +1462,17 @@
                 }
                 if (!response.ok) throw new Error('Failed to load configuration');
                 
-                // Сохраняем временную метку изменения файла конфигурации
-                const lastMod = response.headers.get('X-Config-Last-Modified');
-                if (lastMod) {
-                    lastConfigModified = lastMod;
-                }
+                const config = await response.json();
+                // Фоновый ответ не должен заменять правки, сделанные во время запроса.
+                const editing = document.querySelector('#service-modal.active, #group-modal.active');
+                if (onlyIfClean && (isDirty || editing || configRevision !== previousRevision)) return false;
+                configRevision = response.headers.get('X-Config-Revision');
+                warnedRevision = null;
+                currentConfig = config;
+                currentConfig.services ??= [];
 
                 hideLoginScreen();
                 startStatusPolling();
-                currentConfig = await response.json();
                 
                 // Set templates
                 document.getElementById('tpl-down').value = currentConfig.templates.down || "";
@@ -1492,21 +1502,16 @@
                 if (!response.ok) throw new Error('Failed to fetch statuses');
                 
                 // Проверяем, изменилась ли конфигурация на сервере
-                const lastMod = response.headers.get('X-Config-Last-Modified');
-                if (lastMod && lastConfigModified && lastMod !== lastConfigModified) {
+                const revision = response.headers.get('X-Config-Revision');
+                if (revision && configRevision && revision !== configRevision) {
                     if (!isDirty) {
                         // Если нет локальных правок, автоматически перезагружаем конфигурацию
-                        lastConfigModified = lastMod;
-                        showToast('Configuration changed on the server; refreshing...', 'info');
-                        await fetchConfig();
-                    } else {
-                        // Если есть локальные правки, предупреждаем пользователя
-                        // Обновляем метку, чтобы вывести предупреждение только один раз на это изменение
-                        lastConfigModified = lastMod;
+                        await fetchConfig(true);
+                    } else if (warnedRevision !== revision) {
+                        // Запоминаем предупреждение отдельно от редакции открытого снимка.
+                        warnedRevision = revision;
                         showToast('Configuration changed on the server while you have unsaved changes!', 'error');
                     }
-                } else if (lastMod && !lastConfigModified) {
-                    lastConfigModified = lastMod;
                 }
 
                 serviceStatuses = await response.json();
@@ -1743,7 +1748,7 @@
                     container.innerHTML = `
                         <div class="empty-state">
                             <span class="empty-icon">🔍</span>
-                            <p>No services match <strong style="color:var(--text-color)">&ldquo;${filterQuery}&rdquo;</strong>.</p>
+                            <p>No services match your filter.</p>
                             <button class="btn btn-secondary" onclick="clearFilter()">Clear filter</button>
                         </div>
                     `;
@@ -1763,17 +1768,45 @@
             updateDOMStatuses();
         }
 
+        // Экранируем текст и значения атрибутов перед подстановкой в разметку.
+        function escapeHTML(value) {
+            const element = document.createElement('span');
+            element.textContent = String(value ?? '');
+            return element.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+        }
+
+        // Создаём ссылки только для абсолютных HTTP(S)-адресов.
+        function renderServiceTarget(service) {
+            const text = escapeHTML(service.target);
+            if (service.type === 'http' || service.type === 'https') {
+                try {
+                    const url = new URL(service.target);
+                    if (url.protocol === 'http:' || url.protocol === 'https:') {
+                        return `<a href="${escapeHTML(url.href)}" target="_blank" rel="noopener noreferrer" class="service-link" title="Open ${text}">${text}</a>`;
+                    }
+                } catch {
+                    // Некорректный адрес остаётся виден как текст.
+                }
+            }
+            return text;
+        }
+
+        // Идентификатор сервиса передаётся обработчикам как значение, без вставки в JavaScript.
+        function bindServiceActions(element, service) {
+            element.querySelector('.switch input').addEventListener('change', event => toggleServiceEnabled(service.id, event.target.checked));
+            element.querySelector('[data-action="edit"]').addEventListener('click', () => openEditModal(service.id));
+            element.querySelector('[data-action="copy"]').addEventListener('click', () => copyService(service.id));
+            element.querySelector('[data-action="delete"]').addEventListener('click', () => deleteService(service.id));
+            enableServiceDrag(element, service);
+        }
+
         // Render services as cards (grid view); receives pre-filtered list
         function renderServicesGrid(container, services) {
             services.forEach(svc => {
                 const card = document.createElement('div');
                 card.className = `service-card type-${svc.type} ${svc.enabled ? '' : 'disabled'}`;
                 
-                // Для веб-сервисов делаем адрес хоста кликабельной внешней ссылкой
-                let targetHtml = svc.target;
-                if (svc.type === 'http' || svc.type === 'https') {
-                    targetHtml = `<a href="${svc.target}" target="_blank" rel="noopener noreferrer" class="service-link" title="Open ${svc.target}">${svc.target}</a>`;
-                }
+                const targetHtml = renderServiceTarget(svc);
 
                 let detailsHtml = `
                     <div class="detail-row">
@@ -1786,7 +1819,7 @@
                     detailsHtml += `
                         <div class="detail-row">
                             <span class="detail-label">Retries:</span>
-                            <span class="detail-value">${svc.retries}</span>
+                            <span class="detail-value">${escapeHTML(svc.retries)}</span>
                         </div>
                     `;
                 }
@@ -1794,21 +1827,21 @@
                     detailsHtml += `
                         <div class="detail-row">
                             <span class="detail-label">Retry Interval:</span>
-                            <span class="detail-value">${svc.retry_interval}</span>
+                            <span class="detail-value">${escapeHTML(svc.retry_interval)}</span>
                         </div>
                     `;
                 }
                 card.innerHTML = `
                     <div class="card-top">
                         <div class="service-info">
-                            <h3 class="service-name" title="${svc.name}"><span class="status-indicator status-unknown" id="status-grid-${svc.id}" title="Checking status..."></span>&nbsp;${svc.name}</h3>
-                            <span class="service-id">${svc.id}</span>
+                            <h3 class="service-name" title="${escapeHTML(svc.name)}"><span class="status-indicator status-unknown" id="status-grid-${escapeHTML(svc.id)}" title="Checking status..."></span>&nbsp;${escapeHTML(svc.name)}</h3>
+                            <span class="service-id">${escapeHTML(svc.id)}</span>
                             <div style="margin-top: 0.25rem;">
-                                <span class="type-badge">${getCheckTypeDisplayName(svc.type)}</span>
+                                <span class="type-badge">${escapeHTML(getCheckTypeDisplayName(svc.type))}</span>
                             </div>
                         </div>
                         <label class="switch">
-                            <input type="checkbox" ${svc.enabled ? 'checked' : ''} onchange="toggleServiceEnabled('${svc.id}', this.checked)">
+                            <input type="checkbox" ${svc.enabled ? 'checked' : ''}>
                             <span class="slider"></span>
                         </label>
                     </div>
@@ -1816,13 +1849,13 @@
                         ${detailsHtml}
                     </div>
                     <div class="card-actions">
-                        <button class="btn btn-secondary btn-icon" onclick="openEditModal('${svc.id}')" title="Edit service">✏️</button>
-                        <button class="btn btn-secondary btn-icon" onclick="copyService('${svc.id}')" title="Copy service">📋</button>
-                        <button class="btn btn-danger btn-icon" onclick="deleteService('${svc.id}')" title="Delete service">🗑️</button>
+                        <button class="btn btn-secondary btn-icon" data-action="edit" title="Edit service">✏️</button>
+                        <button class="btn btn-secondary btn-icon" data-action="copy" title="Copy service">📋</button>
+                        <button class="btn btn-danger btn-icon" data-action="delete" title="Delete service">🗑️</button>
                     </div>
                 `;
                 container.appendChild(card);
-                enableServiceDrag(card, svc);
+                bindServiceActions(card, svc);
             });
         }
 
@@ -1833,34 +1866,30 @@
 
             let rows = '';
             services.forEach(svc => {
-                // Для веб-сервисов делаем адрес хоста кликабельной внешней ссылкой
-                let targetHtml = svc.target;
-                if (svc.type === 'http' || svc.type === 'https') {
-                    targetHtml = `<a href="${svc.target}" target="_blank" rel="noopener noreferrer" class="service-link" title="Open ${svc.target}">${svc.target}</a>`;
-                }
+                const targetHtml = renderServiceTarget(svc);
 
                 rows += `
-                    <tr class="type-${svc.type} ${svc.enabled ? '' : 'row-disabled'}">
+                    <tr class="type-${escapeHTML(svc.type)} ${svc.enabled ? '' : 'row-disabled'}">
                         <td>
                             <label class="switch">
-                                <input type="checkbox" ${svc.enabled ? 'checked' : ''} onchange="toggleServiceEnabled('${svc.id}', this.checked)">
+                                <input type="checkbox" ${svc.enabled ? 'checked' : ''}>
                                 <span class="slider"></span>
                             </label>
                         </td>
                         <td style="text-align:center; min-width:40px;">
-                            <span class="status-indicator status-unknown" id="status-table-${svc.id}" title="Checking status..."></span>
+                            <span class="status-indicator status-unknown" id="status-table-${escapeHTML(svc.id)}" title="Checking status..."></span>
                         </td>
-                        <td style="max-width:280px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${svc.name}"><span>${svc.name}</span></td>
-                        <td><span class="service-id">${svc.id}</span></td>
-                        <td><span class="type-badge">${getCheckTypeDisplayName(svc.type)}</span></td>
-                        <td style="max-width:320px; word-break:break-all;" title="${svc.target}">${targetHtml}</td>
-                        <td style="text-align:center">${(svc.retries !== null && svc.retries !== undefined) ? svc.retries : '—'}</td>
-                        <td style="text-align:center">${svc.retry_interval || '—'}</td>
+                        <td style="max-width:280px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(svc.name)}"><span>${escapeHTML(svc.name)}</span></td>
+                        <td><span class="service-id">${escapeHTML(svc.id)}</span></td>
+                        <td><span class="type-badge">${escapeHTML(getCheckTypeDisplayName(svc.type))}</span></td>
+                        <td style="max-width:320px; word-break:break-all;" title="${escapeHTML(svc.target)}">${targetHtml}</td>
+                        <td style="text-align:center">${escapeHTML(svc.retries ?? '—')}</td>
+                        <td style="text-align:center">${escapeHTML(svc.retry_interval || '—')}</td>
                         <td>
                             <div class="td-actions">
-                                <button class="btn btn-secondary btn-icon" onclick="openEditModal('${svc.id}')" title="Edit service">✏️</button>
-                                <button class="btn btn-secondary btn-icon" onclick="copyService('${svc.id}')" title="Copy service">📋</button>
-                                <button class="btn btn-danger btn-icon" onclick="deleteService('${svc.id}')" title="Delete service">🗑️</button>
+                                <button class="btn btn-secondary btn-icon" data-action="edit" title="Edit service">✏️</button>
+                                <button class="btn btn-secondary btn-icon" data-action="copy" title="Copy service">📋</button>
+                                <button class="btn btn-danger btn-icon" data-action="delete" title="Delete service">🗑️</button>
                             </div>
                         </td>
                     </tr>
@@ -1887,7 +1916,7 @@
             `;
             container.appendChild(wrapper);
             // Строки связываются с исходными объектами без встраивания ID в обработчики событий.
-            wrapper.querySelectorAll('tbody tr').forEach((row, index) => enableServiceDrag(row, services[index]));
+            wrapper.querySelectorAll('tbody tr').forEach((row, index) => bindServiceActions(row, services[index]));
         }
 
         // Toggle service enabled state via fast API
@@ -1900,10 +1929,11 @@
                 showToast('This change will apply after saving the configuration', 'info');
                 return;
             }
+            const baseRevision = configRevision;
             try {
                 const response = await fetch('/api/services/toggle', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'If-Match': baseRevision || '' },
                     body: JSON.stringify({ id, enabled })
                 });
 
@@ -1911,13 +1941,11 @@
                     showLoginScreen();
                     return;
                 }
-                if (!response.ok) throw new Error('Failed to update service status');
+                if (!response.ok) throw new Error(await response.text());
                 
-                // Считываем новую метку изменения после переключения тумблера
-                const lastMod = response.headers.get('X-Config-Last-Modified');
-                if (lastMod) {
-                    lastConfigModified = lastMod;
-                }
+                // Запоминаем редакцию, полученную после переключения.
+                if (configRevision !== baseRevision) return;
+                configRevision = response.headers.get('X-Config-Revision');
 
                 // Update local config
                 const svc = currentConfig.services.find(s => s.id === id);
@@ -1930,7 +1958,8 @@
                 showToast(`Service "${id}" ${enabled ? 'enabled' : 'disabled'}`, 'success');
             } catch (err) {
                 showToast(err.message, 'error');
-                fetchConfig(); // Revert UI check state
+                renderServices();
+                await fetchConfig(true);
             }
         }
 
@@ -2027,7 +2056,7 @@
             
             // Validate service ID unique for add
             if (mode === 'add') {
-                const exists = currentConfig.services.some(s => s.id === id);
+                const exists = (currentConfig.services || []).some(s => s.id === id);
                 if (exists) {
                     showToast(`Service ID "${id}" is already in use`, 'error');
                     return;
@@ -2116,7 +2145,7 @@
             try {
                 const response = await fetch('/api/config', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'If-Match': configRevision || '' },
                     body: JSON.stringify(currentConfig)
                 });
 

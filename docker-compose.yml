@@ -4,10 +4,12 @@ services:
     build:
       context: .
       dockerfile: build/Dockerfile
-    image: vigilum:2.2.0
+      args:
+        VIGILUM_VERSION: ${VIGILUM_VERSION}
+    image: vigilum:${VIGILUM_VERSION:?Use --env-file build/version/version.env}
     container_name: vigilum
     volumes:
-      - ./config.yaml:/app/config.yaml
+      - ./config.yaml:/app/config.yaml:ro
     environment:
       - CONFIG_PATH=/app/config.yaml
       - POLL_INTERVAL=5s
@@ -37,7 +39,9 @@ services:
     build:
       context: .
       dockerfile: build/admin/Dockerfile
-    image: vigilum-admin:2.2.0
+      args:
+        VIGILUM_VERSION: ${VIGILUM_VERSION}
+    image: vigilum-admin:${VIGILUM_VERSION:?Use --env-file build/version/version.env}
     container_name: vigilum-admin
     volumes:
       - ./config.yaml:/app/config.yaml
@@ -67,7 +71,8 @@ services:
     image: golang:1.26-alpine
     container_name: vigilum-mock-bot
     volumes:
-      - .:/workspace
+      # Для go run нужны исходники и Go-модуль из build.
+      - ./build:/workspace/build:ro
     working_dir: /workspace/build
     command: go run ./mock-bot/main.go
     environment:
