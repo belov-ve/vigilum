@@ -268,7 +268,7 @@ services:
 services:
   # Основной демон мониторинга Vigilum
   vigilum:
-    image: vigilum:2.2.1
+    image: vigilum:2.2.2
     container_name: vigilum
     restart: unless-stopped
     volumes:
@@ -286,7 +286,7 @@ services:
 
   # Панель управления конфигурациями Vigilum Admin
   vigilum-admin:
-    image: vigilum-admin:2.2.1
+    image: vigilum-admin:2.2.2
     container_name: vigilum-admin
     restart: unless-stopped
     volumes:
@@ -352,7 +352,7 @@ Docker Compose автоматически читает `.env` при запус�
 ```yaml
 services:
   vigilum:
-    image: vigilum:2.2.1
+    image: vigilum:2.2.2
     container_name: vigilum
     volumes:
       - ./config.yaml:/app/config.yaml:ro
@@ -365,7 +365,7 @@ services:
     restart: unless-stopped
 
   vigilum-admin:
-    image: vigilum-admin:2.2.1
+    image: vigilum-admin:2.2.2
     container_name: vigilum-admin
     volumes:
       - ./config.yaml:/app/config.yaml
