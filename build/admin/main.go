@@ -156,6 +156,12 @@ func main() {
 
 	// Главная страница — отдает встроенный HTML.
 	mux.HandleFunc("GET /", handleIndex)
+	// Проверка доступности HTTP-сервера панели для Docker и внешнего мониторинга.
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "healthy", "time": time.Now().Format(time.RFC3339)})
+	})
 
 	// Авторизация и выход.
 	mux.HandleFunc("POST /api/auth/login", handleLogin)
@@ -313,8 +319,8 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 // Middleware для авторизации на основе сессионных Cookies.
 func sessionAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Разрешаем свободный доступ к главной странице, авторизации и сбросу сессии
-		if r.URL.Path == "/" || r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/logout" {
+		// Разрешаем свободный доступ к главной странице, проверке здоровья, авторизации и сбросу сессии.
+		if r.URL.Path == "/" || r.URL.Path == "/health" || r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/logout" {
 			// Отладочное логирование доступа к публичным путям
 			slog.Debug("Доступ разрешен к публичному эндпоинту", "path", r.URL.Path)
 			next.ServeHTTP(w, r)

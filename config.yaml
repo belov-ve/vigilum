@@ -24,9 +24,15 @@ services:
       retry_interval: 5s
       group_id: group-f5a6c143-7f8c-40cf-830f-8687d884bdd7
     - id: self-tcp
-      name: Vigilum Self TCP Check
-      type: tcp
-      target: 127.0.0.1:8080
+      name: Vigilum Self Health Check
+      type: http
+      target: http://vigilum:8080/health
+      enabled: true
+      retry_interval: 5s
+    - id: admin-health
+      name: Vigilum Admin Health Check
+      type: http
+      target: http://vigilum-admin:8080/health
       enabled: true
       retry_interval: 5s
     - id: local-dns
@@ -34,7 +40,6 @@ services:
       type: udp
       target: dns1.local:53
       enabled: true
-      retry_interval: 500ms
     - id: ntp-local
       name: NTP Local Service
       type: udp

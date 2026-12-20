@@ -17,7 +17,7 @@
 * **Горячая перезагрузка (Hot Reload)**: непрерывное отслеживание изменений файла конфигурации (`config.yaml`) по времени модификации. Изменения вступают в силу «на лету» без перезапуска контейнера.
 * **Динамический планировщик**: при изменении конфигурации воркеры для новых или включенных сервисов запускаются автоматически, а для удаленных или выключенных — мгновенно останавливаются с отправкой уведомлений.
 * **Эмулятор уведомлений (Mock Bot)**: встроенный эмулятор бота для локального тестирования отправки сообщений без засорения реальных чатов.
-* **Встроенный Healthcheck**: HTTP-сервер здоровья контейнера для интеграции с механизмом Docker Healthcheck.
+* **Встроенный Healthcheck**: эндпоинт `/health` демона и панели управления для Docker Healthcheck и внешних систем мониторинга.
 * **Строгое логирование**: использование структурированного пакета `log/slog` с поддержкой 4 уровней логирования (`DEBUG`, `INFO`, `WARN`, `ERROR`).
 
 ---
@@ -103,7 +103,25 @@ services:
     # retries: 2                # Кол-во повторов (Опционально. По умолчанию: DEFAULT_RETRIES из окружения)
     # retry_interval: "1s"      # Интервал повторов (Опционально. По умолчанию: DEFAULT_RETRY_INTERVAL из окружения)
 
+  # Проверка доступности Vigilum внутри сети Docker Compose
+  - id: "self-tcp"
+    name: "Vigilum Self Health Check"
+    type: "http"
+    target: "http://vigilum:8080/health"
+    enabled: true
+    retry_interval: "5s"
+
+  # Проверка доступности панели управления внутри сети Docker Compose
+  - id: "admin-health"
+    name: "Vigilum Admin Health Check"
+    type: "http"
+    target: "http://vigilum-admin:8080/health"
+    enabled: true
+    retry_interval: "5s"
+
 ```
+
+В примере проверки Vigilum и Vigilum Admin используют имена сервисов в сети Docker Compose и стандартные внутренние порты `8080`. При изменении внутренних портов через `HEALTH_PORT` или `PORT` необходимо указать соответствующий порт и в `target`.
 
 ### 3. Переменные окружения Vigilum Admin
 
@@ -112,7 +130,7 @@ services:
 | Переменная окружения | Описание | Значение по умолчанию |
 |-----------------------|----------|-----------------------|
 | `CONFIG_PATH`         | Путь к файлу конфигурации YAML (для чтения и записи) | `config.yaml` |
-| `PORT`                | Порт, на котором будет запущен веб-сервер панели | `8080` |
+| `PORT`                | Внутренний порт веб-сервера панели, включая Healthcheck | `8080` |
 | `ADMIN_USERNAME`      | Логин для входа в панель администрирования | `admin` |
 | `ADMIN_PASSWORD`      | Пароль для входа в панель администрирования | `admin` |
 | `VIGILUM_API_URL`     | URL-адрес API демона Vigilum для получения статусов здоровья | `http://vigilum:8080` |
@@ -268,39 +286,41 @@ services:
 services:
   # Основной демон мониторинга Vigilum
   vigilum:
-    image: vigilum:2.2.1
+    image: vigilum:2.2.2
     container_name: vigilum
     restart: unless-stopped
     volumes:
       - ./config.yaml:/app/config.yaml:ro
     environment:
       - CONFIG_PATH=/app/config.yaml
+      - HEALTH_PORT=8080                              # Внутренний порт Healthcheck и API (можно опустить, по умолчанию 8080)
       - POLL_INTERVAL=10s                             # Интервал проверок ресурсов
       - LOG_LEVEL=INFO                                # Уровень логирования (DEBUG, INFO, WARN, ERROR)
       - DEFAULT_RETRIES=3                             # Количество попыток до отправки аварии
       - DEFAULT_RETRY_INTERVAL=2s                     # Пауза между повторными попытками
       - NOTIFY_BOT_URL=http://notify-bot.local/notify # URL вашего реального notify-bot
+      # - NOTIFY_BOT_HEALTH_URL=http://notify-bot.local:8040/health # Если адрес проверки отличается от автоматически определяемого
       - TZ=Europe/Moscow                              # Настройка часового пояса для вывода даты/времени
     ports:
-      - "18080:8080"                                  # Порт для Docker Healthcheck
+      - "18080:8080"                                  # Внешний порт для Healthcheck и API
 
   # Панель управления конфигурациями Vigilum Admin
   vigilum-admin:
-    image: vigilum-admin:2.2.1
+    image: vigilum-admin:2.2.2
     container_name: vigilum-admin
     restart: unless-stopped
     volumes:
       - ./config.yaml:/app/config.yaml                # Общий файл конфигурации
     environment:
       - CONFIG_PATH=/app/config.yaml
-      - PORT=8080                                     # Внутренний порт приложения
+      - PORT=8080                                     # Внутренний порт веб-панели и Healthcheck (можно опустить, по умолчанию 8080)
       - LOG_LEVEL=INFO                                # Уровень логирования (DEBUG, INFO, WARN, ERROR)
       - ADMIN_USERNAME=${ADMIN_USERNAME}              # Логин для входа в веб-панель
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}              # Надёжный пароль для входа в веб-панель
       - VIGILUM_API_URL=http://vigilum:8080           # URL-адрес демона Vigilum внутри Docker-сети
       - TZ=Europe/Moscow                              # Настройка часового пояса событий
     ports:
-      - "18082:8080"                                  # Внешний порт панели администрирования
+      - "18082:8080"                                  # Внешний порт панели и Healthcheck
 ```
 
 Храните `config.yaml` рядом с Compose-файлом. Демон монтирует файл для чтения, панель — для чтения и записи. При таком монтировании панель сохраняет YAML в существующий файл, поскольку Docker запрещает атомарную замену точки монтирования. Проверка редакции конфигурации действует и в этом режиме.
@@ -330,15 +350,27 @@ Docker Compose автоматически читает `.env` при запус�
    ```
 4. **Проверка работоспособности**:
    * Панель администрирования доступна в браузере по адресу: `http://localhost:18082` (введите логин и пароль из `.env`).
-   * Проверить встроенный healthcheck демона Vigilum можно командой:
+   * Проверить встроенные эндпоинты Healthcheck демона и панели можно командами:
      ```bash
      curl http://localhost:18080/health
+     curl http://localhost:18082/health
      ```
+
+### Docker Healthcheck
+
+Оба образа содержат инструкцию `HEALTHCHECK`. Docker автоматически проверяет эндпоинт `/health` каждые 15 секунд с таймаутом 3 секунды. После трёх последовательных неудачных проверок контейнер получает статус `unhealthy`.
+
+Проверки выполняются внутри контейнеров. Внутренний порт демона задаётся переменной `HEALTH_PORT`, а панели управления — переменной `PORT`. При отсутствии или пустом значении соответствующей переменной используется порт `8080`. При изменении внутреннего порта демона укажите его также в `VIGILUM_API_URL` панели. Если порт опубликован, измените внутренний порт в секции `ports` соответствующего сервиса.
+
+Эндпоинт `/health` доступен без авторизации и возвращает HTTP 200 и JSON со статусом и временем проверки. Он проверяет доступность HTTP-сервера приложения.
+
+Для просмотра состояния контейнеров используйте `docker compose ps`.
 
 ### Контроль приложения внешними системами мониторинга
 
-Опубликованный порт `18080` демона `vigilum` позволяет легко подключить контроль работоспособности самой системы мониторинга к внешним сервисам (например, **Uptime Kuma**, **Zabbix** или **Prometheus**):
-* **Uptime Kuma**: настройте HTTP-монитор на адрес `http://<IP_хоста>:18080/health` с ожиданием статус-кода `200`. Это гарантирует, что при падении или зависании основного контейнера `vigilum` вы незамедделительно получите оповещение.
+Опубликованные порты `18080` демона и `18082` панели позволяют подключить контроль работоспособности обоих приложений к внешним системам мониторинга (например, **Uptime Kuma** или **Zabbix**).
+* **Vigilum** — HTTP-монитор по адресу `http://<IP_хоста>:18080/health` с ожиданием статус-кода `200`.
+* **Vigilum Admin** — HTTP-монитор по адресу `http://<IP_хоста>:18082/health` с ожиданием статус-кода `200`.
 * **Пример ответа Healthcheck**:
   ```json
   {"status":"healthy","time":"2026-05-29T22:39:00+03:00"}
@@ -352,12 +384,13 @@ Docker Compose автоматически читает `.env` при запус�
 ```yaml
 services:
   vigilum:
-    image: vigilum:2.2.1
+    image: vigilum:2.2.2
     container_name: vigilum
     volumes:
       - ./config.yaml:/app/config.yaml:ro
     environment:
       - CONFIG_PATH=/app/config.yaml
+      - HEALTH_PORT=8080                              # Внутренний порт Healthcheck и API (можно опустить, по умолчанию 8080)
       - NOTIFY_BOT_URL=http://mock-bot:18041/notify
       - TZ=Europe/Moscow
     ports:
@@ -365,12 +398,13 @@ services:
     restart: unless-stopped
 
   vigilum-admin:
-    image: vigilum-admin:2.2.1
+    image: vigilum-admin:2.2.2
     container_name: vigilum-admin
     volumes:
       - ./config.yaml:/app/config.yaml
     environment:
       - CONFIG_PATH=/app/config.yaml
+      - PORT=8080                                     # Внутренний порт веб-панели и Healthcheck (можно опустить, по умолчанию 8080)
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - VIGILUM_API_URL=http://vigilum:8080

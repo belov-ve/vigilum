@@ -1242,6 +1242,9 @@
         // Редакция открытой конфигурации и редакция последнего предупреждения.
         let configRevision = null;
         let warnedRevision = null;
+        // Переключения одной вкладки сохраняются по очереди с актуальной редакцией.
+        let toggleQueue = Promise.resolve();
+        const pendingToggles = new Map();
 
         // Возвращает отображаемое имя для типа проверки
         function getCheckTypeDisplayName(type) {
@@ -1425,6 +1428,7 @@
             formData.append('config', file);
 
             try {
+                await toggleQueue;
                 const response = await fetch('/api/config/import', {
                     method: 'POST',
                     headers: { 'If-Match': configRevision || '' },
@@ -1465,7 +1469,7 @@
                 const config = await response.json();
                 // Фоновый ответ не должен заменять правки, сделанные во время запроса.
                 const editing = document.querySelector('#service-modal.active, #group-modal.active');
-                if (onlyIfClean && (isDirty || editing || configRevision !== previousRevision)) return false;
+                if (onlyIfClean && (isDirty || editing || pendingToggles.size || configRevision !== previousRevision)) return false;
                 configRevision = response.headers.get('X-Config-Revision');
                 warnedRevision = null;
                 currentConfig = config;
@@ -1490,6 +1494,7 @@
 
         // Фоновый опрос статусов здоровья сервисов из API с задержкой 2.5с по AbortController
         async function fetchStatuses() {
+            const requestedRevision = configRevision;
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 2500);
 
@@ -1503,7 +1508,7 @@
                 
                 // Проверяем, изменилась ли конфигурация на сервере
                 const revision = response.headers.get('X-Config-Revision');
-                if (revision && configRevision && revision !== configRevision) {
+                if (!pendingToggles.size && configRevision === requestedRevision && revision && configRevision && revision !== configRevision) {
                     if (!isDirty) {
                         // Если нет локальных правок, автоматически перезагружаем конфигурацию
                         await fetchConfig(true);
@@ -1793,7 +1798,9 @@
 
         // Идентификатор сервиса передаётся обработчикам как значение, без вставки в JavaScript.
         function bindServiceActions(element, service) {
-            element.querySelector('.switch input').addEventListener('change', event => toggleServiceEnabled(service.id, event.target.checked));
+            const checkbox = element.querySelector('.switch input');
+            checkbox.checked = pendingToggles.get(service.id)?.enabled ?? service.enabled;
+            checkbox.addEventListener('change', event => queueServiceToggle(service.id, event.target.checked));
             element.querySelector('[data-action="edit"]').addEventListener('click', () => openEditModal(service.id));
             element.querySelector('[data-action="copy"]').addEventListener('click', () => copyService(service.id));
             element.querySelector('[data-action="delete"]').addEventListener('click', () => deleteService(service.id));
@@ -1919,17 +1926,32 @@
             wrapper.querySelectorAll('tbody tr').forEach((row, index) => bindServiceActions(row, services[index]));
         }
 
+        function queueServiceToggle(id, enabled) {
+            const change = { enabled };
+            pendingToggles.set(id, change);
+            toggleQueue = toggleQueue.then(async () => {
+                let failed = false;
+                try {
+                    failed = (await toggleServiceEnabled(id, enabled)) === false;
+                } finally {
+                    if (pendingToggles.get(id) === change) pendingToggles.delete(id);
+                    renderServices();
+                }
+                if (failed && !pendingToggles.size) await fetchConfig(true);
+            });
+        }
+
         // Toggle service enabled state via fast API
         async function toggleServiceEnabled(id, enabled) {
             // При несохранённых изменениях сохраняем переключение вместе с остальной конфигурацией.
             if (isDirty) {
                 const svc = currentConfig.services.find(s => s.id === id);
                 if (svc) svc.enabled = enabled;
-                renderServices();
                 showToast('This change will apply after saving the configuration', 'info');
                 return;
             }
             const baseRevision = configRevision;
+            const service = currentConfig.services.find(s => s.id === id);
             try {
                 const response = await fetch('/api/services/toggle', {
                     method: 'POST',
@@ -1949,17 +1971,16 @@
 
                 // Update local config
                 const svc = currentConfig.services.find(s => s.id === id);
-                if (svc) {
+                if (svc && svc === service) {
                     svc.enabled = enabled;
                 }
                 
-                // Re-render cards (retains state)
-                renderServices();
                 showToast(`Service "${id}" ${enabled ? 'enabled' : 'disabled'}`, 'success');
             } catch (err) {
-                showToast(err.message, 'error');
-                renderServices();
-                await fetchConfig(true);
+                // Ошибка fetch может содержать только общее сообщение браузера.
+                const reason = err instanceof TypeError ? 'Check the connection and try again.' : err.message.trim();
+                showToast(`Could not save monitoring state for "${id}". ${reason}`, 'error');
+                return false;
             }
         }
 
@@ -2133,6 +2154,7 @@
         // Save All Configuration
         async function saveAllConfig() {
             toggleLoading(true);
+            await toggleQueue;
 
             // Read templates values
             currentConfig.templates = {
@@ -2261,6 +2283,7 @@
         function closeRevertModal() { document.getElementById('revert-modal').classList.remove('active'); }
         async function revertChanges() {
             closeRevertModal();
+            await toggleQueue;
             if (await fetchConfig()) {
                 markClean();
                 showToast('Unsaved changes discarded', 'success');
