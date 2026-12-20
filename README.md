@@ -103,7 +103,25 @@ services:
     # retries: 2                # Кол-во повторов (Опционально. По умолчанию: DEFAULT_RETRIES из окружения)
     # retry_interval: "1s"      # Интервал повторов (Опционально. По умолчанию: DEFAULT_RETRY_INTERVAL из окружения)
 
+  # Проверка доступности Vigilum внутри сети Docker Compose
+  - id: "self-tcp"
+    name: "Vigilum Self Health Check"
+    type: "http"
+    target: "http://vigilum:8080/health"
+    enabled: true
+    retry_interval: "5s"
+
+  # Проверка доступности панели управления внутри сети Docker Compose
+  - id: "admin-health"
+    name: "Vigilum Admin Health Check"
+    type: "http"
+    target: "http://vigilum-admin:8080/health"
+    enabled: true
+    retry_interval: "5s"
+
 ```
+
+В примере проверки Vigilum и Vigilum Admin используют имена сервисов в сети Docker Compose и стандартные внутренние порты `8080`. При изменении внутренних портов через `HEALTH_PORT` или `PORT` необходимо указать соответствующий порт и в `target`.
 
 ### 3. Переменные окружения Vigilum Admin
 
